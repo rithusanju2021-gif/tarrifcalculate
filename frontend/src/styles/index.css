@@ -270,6 +270,42 @@ input, select, textarea {
   display: none;
 }
 
+.brand-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 46px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.print-logo-img {
+  display: block;
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
+  margin: 0 auto 2px;
+}
+
+.preview-logo-img {
+  display: block;
+  width: 132px;
+  height: 132px;
+  object-fit: contain;
+  margin: 0 auto 2px;
+}
+
 /* Cards */
 .card {
   background: var(--bg-surface);
@@ -660,6 +696,10 @@ input, select, textarea {
 }
 
 @media (max-width: 425px) {
+  .brand-logo-wrap {
+    width: 44px;
+    height: 42px;
+  }
   .page-wrapper {
     padding: 10px 10px 22px;
   }
@@ -720,6 +760,15 @@ input, select, textarea {
   }
   .print-only {
     display: block !important;
+  }
+  .print-logo-img {
+    width: 140px !important;
+    height: 140px !important;
+    object-fit: contain !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .desktop-only-table {
     display: block !important;

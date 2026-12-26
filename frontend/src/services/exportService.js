@@ -11,6 +11,47 @@
 
 import { formatIndianCurrency } from '../store/pricingEngine.js';
 
+export const OFFICIAL_LOGO_URL = '/Centered%20Rithish%20Tours%20Logo.png';
+
+let cachedLogoDataUrl = null;
+
+/**
+ * Loads the official logo image and waits for decode before embedding in jsPDF.
+ * Never alters aspect ratio or crops the source image.
+ */
+async function loadLogoDataUrl() {
+  if (cachedLogoDataUrl) return cachedLogoDataUrl;
+  if (typeof Image === 'undefined' || typeof document === 'undefined') return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === 'function') await img.decode().catch(() => {});
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx || !canvas.width || !canvas.height) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        cachedLogoDataUrl = {
+          dataUrl: canvas.toDataURL('image/png'),
+          width: canvas.width,
+          height: canvas.height,
+        };
+        resolve(cachedLogoDataUrl);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = OFFICIAL_LOGO_URL;
+  });
+}
+
 export function formatINR(val) {
   return formatIndianCurrency(val, '');
 }
@@ -145,19 +186,46 @@ export async function downloadQuotationPdf(payload) {
     return { source: 'backend' };
   } catch {
     // Lazy-load jsPDF only when needed (keeps initial bundle lean — fixes AUD-012)
-    const { jsPDF } = await import('jspdf');
+    const [{ jsPDF }, logoInfo] = await Promise.all([
+      import('jspdf'),
+      loadLogoDataUrl(),
+    ]);
     const doc = new jsPDF({ unit: 'pt', format: 'a4' });
     const company = payload.company || {};
     const customer = payload.customer || {};
     const details = payload.details || {};
+    const pageW = 595.28;
     const margin = 36;
     const maxW = 523;
     let y = 44;
 
+    const drawLaterPageHeader = () => {
+      if (logoInfo?.dataUrl) {
+        const box = 48;
+        const ratio = logoInfo.width / logoInfo.height || 1;
+        const drawW = ratio >= 1 ? box : box * ratio;
+        const drawH = ratio >= 1 ? box / ratio : box;
+        doc.addImage(logoInfo.dataUrl, 'PNG', margin, 2, drawW, drawH, undefined, 'FAST');
+      }
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `${company.name || 'Rithish Tours & Travels'} — Page ${doc.getNumberOfPages()}`,
+        pageW - margin,
+        29,
+        { align: 'right' }
+      );
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.6);
+      doc.line(margin, 44, margin + maxW, 44);
+    };
+
     const ensureSpace = (needed = 22) => {
       if (y + needed > 792) {
         doc.addPage();
-        y = 42;
+        drawLaterPageHeader();
+        y = 62;
       }
     };
 
@@ -174,11 +242,25 @@ export async function downloadQuotationPdf(payload) {
       });
     };
 
+    if (logoInfo?.dataUrl) {
+      const box = 138;
+      const ratio = logoInfo.width / logoInfo.height || 1;
+      const drawW = ratio >= 1 ? box : box * ratio;
+      const drawH = ratio >= 1 ? box / ratio : box;
+      doc.addImage(logoInfo.dataUrl, 'PNG', (pageW - drawW) / 2, 0, drawW, drawH, undefined, 'FAST');
+      y = 104;
+    }
+
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(17);
+    doc.setFontSize(logoInfo?.dataUrl ? 14 : 17);
     doc.setTextColor(15, 41, 66);
-    doc.text(String(company.name || 'RITHISH TOURS & TRAVELS').toUpperCase(), margin, y);
-    y += 17;
+    doc.text(
+      String(company.name || 'RITHISH TOURS & TRAVELS').toUpperCase(),
+      logoInfo?.dataUrl ? pageW / 2 : margin,
+      y,
+      logoInfo?.dataUrl ? { align: 'center' } : undefined
+    );
+    y += 16;
     writeWrapped(company.tagline || 'Vehicle Distance & Tour Tariff Quotation', 9.5, 'bold', [180, 83, 9], 13);
     writeWrapped(
       [company.address, company.phone ? `Phone: ${company.phone}` : '', company.email ? `Email: ${company.email}` : '', company.website]

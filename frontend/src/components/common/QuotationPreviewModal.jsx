@@ -43,7 +43,12 @@ export default function QuotationPreviewModal({
         {/* Branded Preview Sheet */}
         <div className="preview-sheet">
           <div style={{ textAlign: 'center', borderBottom: '2px solid #b45309', paddingBottom: '10px', marginBottom: '12px' }}>
-            <div style={{ fontSize: 'clamp(1.05rem, 4vw, 1.25rem)', fontWeight: 800, color: '#0f2942' }}>
+            <img
+              src="/Centered%20Rithish%20Tours%20Logo.png"
+              alt="Rithish Tours & Travels"
+              className="preview-logo-img"
+            />
+            <div style={{ fontSize: 'clamp(1.02rem, 4vw, 1.18rem)', fontWeight: 800, color: '#0f2942' }}>
               {String(company.name || 'Rithish Tours & Travels').toUpperCase()}
             </div>
             <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#b45309' }}>

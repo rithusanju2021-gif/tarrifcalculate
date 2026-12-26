@@ -15,7 +15,12 @@ export default function PrintableQuotationHeader({ title, vehicleName, customer,
 
   return (
     <div className="print-only" style={{ marginBottom: '16px', paddingBottom: '12px', borderBottom: '2px solid #0f172a' }}>
-      <h1 style={{ fontSize: '20pt', fontWeight: 800, textAlign: 'center', marginBottom: '2px' }}>
+      <img
+        src="/Centered%20Rithish%20Tours%20Logo.png"
+        alt="Rithish Tours & Travels"
+        className="print-logo-img"
+      />
+      <h1 style={{ fontSize: '16pt', fontWeight: 800, textAlign: 'center', marginBottom: '2px' }}>
         {company.name.toUpperCase()}
       </h1>
       <div style={{ textAlign: 'center', fontSize: '10pt', fontWeight: 600, marginBottom: '2px' }}>

@@ -177,3 +177,36 @@ def test_ttl_cache_sweeps_expired_entries():
     time.sleep(0.08)
     assert cache.get("k1") is None
     assert cache.stats()["entries"] == 0
+
+
+def test_pdf_embeds_official_logo_on_oneday_and_multiday():
+    from app.services.quotation_service import generate_quotation_pdf, resolve_logo_path
+
+    logo_path = resolve_logo_path()
+    assert logo_path is not None and logo_path.is_file()
+    assert logo_path.name == "Centered Rithish Tours Logo.png"
+
+    od_pdf = generate_quotation_pdf({
+        "title": "Logo One-Day Check",
+        "vehicle_name": "Innova Crysta",
+        "is_multiday": False,
+        "total_km": 265.75,
+        "total_cost": 5100.0,
+        "details": {"calculation": {"method_label": "Day-Rent Method", "chargeable_days": 1, "total_distance_km": 265.75, "base_rental": 4500, "driver_bata_total": 600}},
+    })
+    assert od_pdf.startswith(b"%PDF-")
+    assert b"/Image" in od_pdf
+
+    md_pdf = generate_quotation_pdf({
+        "title": "Logo Multi-Day Check",
+        "vehicle_name": "Force Urbania",
+        "is_multiday": True,
+        "total_km": 1200.0,
+        "total_cost": 45000.0,
+        "customer": {"notes": "Long multi-page notes. " * 220},
+        "details": {"summary": {"days_count": 4, "chargeable_days": 4, "total_coverage_km": 1200.0, "base_rental": 36000, "driver_bata_total": 3600, "additional_charges_total": 5400}},
+    })
+    assert md_pdf.startswith(b"%PDF-")
+    assert b"/Image" in md_pdf
+    # Confirm multi-page PDF generated (>= 2 /Type /Page objects)
+    assert md_pdf.count(b"/Type /Page") >= 2

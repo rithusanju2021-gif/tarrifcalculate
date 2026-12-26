@@ -15,10 +15,15 @@ from __future__ import annotations
 
 from datetime import datetime
 import io
+import logging
+import os
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
 from app.utils.formatting import format_indian_currency, format_km_precise, sanitize_filename
+
+logger = logging.getLogger(__name__)
 
 try:
     from reportlab.lib import colors
@@ -29,6 +34,20 @@ try:
     REPORTLAB_AVAILABLE = True
 except ImportError:
     REPORTLAB_AVAILABLE = False
+
+
+def resolve_logo_path() -> Path | None:
+    """Locate the official Rithish Tours & Travels logo without changing folder structure."""
+    candidates: list[Path] = []
+    env_path = os.getenv("RTT_LOGO_PATH", "").strip()
+    if env_path:
+        candidates.append(Path(env_path))
+    repo_root = Path(__file__).resolve().parents[3]
+    candidates.append(repo_root / "frontend" / "public" / "Centered Rithish Tours Logo.png")
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
@@ -59,13 +78,18 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
             "Use the client-side PDF generator instead."
         )
 
+    logo_path = resolve_logo_path()
+    if logo_path is None:
+        logger.warning("Official logo asset not found; PDF will render text header only.")
+
     buffer = io.BytesIO()
+    page_w, page_h = A4
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
         rightMargin=30,
         leftMargin=30,
-        topMargin=30,
+        topMargin=56 if logo_path else 30,
         bottomMargin=30,
     )
 
@@ -112,7 +136,9 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
 
     story: list[Any] = []
 
-    # 1. Brand Header
+    # 1. Brand Header (official logo drawn cleanly on Page 1 & repeated on Pages 2+)
+    if logo_path is not None:
+        story.append(Spacer(1, 44))
     story.append(Paragraph(_esc(company.get("name") or "Rithish Tours & Travels").upper(), s_title))
     story.append(Paragraph(_esc(company.get("tagline") or "Official Vehicle Distance & Tour Tariff Quotation"), s_sub))
     contact_parts = [
@@ -298,7 +324,54 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
     )
     story.append(Paragraph(f"<b>Terms & Conditions:</b> {_esc(terms)}", s_small))
 
-    doc.build(story)
+    company_label = str(company.get("name") or "Rithish Tours & Travels")
+
+    def _draw_first_page(canvas, _doc) -> None:
+        if logo_path is None:
+            return
+        canvas.saveState()
+        try:
+            box = 138.0
+            canvas.drawImage(
+                str(logo_path),
+                (page_w - box) / 2.0,
+                page_h - box,
+                width=box,
+                height=box,
+                preserveAspectRatio=True,
+                anchor="c",
+                mask="auto",
+            )
+        except Exception as exc:
+            logger.warning("Failed to draw first-page logo: %s", exc)
+        canvas.restoreState()
+
+    def _draw_later_pages(canvas, _doc) -> None:
+        canvas.saveState()
+        if logo_path is not None:
+            try:
+                box = 48.0
+                canvas.drawImage(
+                    str(logo_path),
+                    30.0,
+                    page_h - box - 2.0,
+                    width=box,
+                    height=box,
+                    preserveAspectRatio=True,
+                    anchor="w",
+                    mask="auto",
+                )
+            except Exception as exc:
+                logger.warning("Failed to draw repeating header logo: %s", exc)
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(slate_muted)
+        canvas.drawRightString(page_w - 30.0, page_h - 29.0, f"{company_label} — Page {canvas.getPageNumber()}")
+        canvas.setStrokeColor(border_col)
+        canvas.setLineWidth(0.6)
+        canvas.line(30.0, page_h - 46.0, page_w - 30.0, page_h - 46.0)
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=_draw_first_page, onLaterPages=_draw_later_pages)
     buffer.seek(0)
     return buffer.getvalue()
 

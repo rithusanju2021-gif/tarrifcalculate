@@ -1,7 +1,9 @@
 import React from 'react';
-import { Car, Sun, Moon, RefreshCw, Activity } from 'lucide-react';
+import { Sun, Moon, RefreshCw, Activity } from 'lucide-react';
 import { useThemeStore } from '../store/useThemeStore';
 import { APP_CONFIG } from '../config/env';
+
+const OFFICIAL_LOGO_URL = '/Centered%20Rithish%20Tours%20Logo.png';
 
 export default function Header({ backendStatus, onRefreshHealth }) {
   const { theme, toggleTheme } = useThemeStore();
@@ -31,20 +33,12 @@ export default function Header({ backendStatus, onRefreshHealth }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
-        <div
-          style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--accent-gold)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: theme === 'dark' ? '#0b1120' : '#ffffff',
-            flexShrink: 0,
-          }}
-        >
-          <Car size={18} strokeWidth={2.4} />
+        <div className="brand-logo-wrap">
+          <img
+            src={OFFICIAL_LOGO_URL}
+            alt="Rithish Tours & Travels"
+            className="brand-logo-img"
+          />
         </div>
         <div style={{ minWidth: 0 }}>
           <div
