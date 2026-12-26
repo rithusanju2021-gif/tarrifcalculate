@@ -1,6 +1,14 @@
 /** Pure, testable validators & numeric parsers for vehicle CRUD, coordinates & JSON backups (v3.1). */
 
-const VALID_METHODS = new Set(['day_rent', 'per_km', 'legacy_fuel']);
+const VALID_METHODS = new Set([
+  'day_rent',
+  'per_km',
+  'per_km_flat',
+  'fixed_daily',
+  'hybrid',
+  'legacy_fuel',
+  'custom',
+]);
 const MAX_BACKUP_VEHICLES = 200;
 
 export function parseNonNeg(raw, fallback = 0) {

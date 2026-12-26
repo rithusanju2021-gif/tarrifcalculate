@@ -186,11 +186,12 @@ input, select, textarea {
 }
 
 .page-wrapper {
-  max-width: 1280px;
+  max-width: 1380px;
   width: 100%;
   margin: 0 auto;
   padding: 20px 20px 36px;
   animation: fadeIn 0.16s ease-out;
+  overflow-x: clip;
 }
 
 .grid-2col-calc {
@@ -226,7 +227,7 @@ input, select, textarea {
 
 .method-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
   gap: 6px;
 }
 
@@ -246,7 +247,7 @@ input, select, textarea {
 
 @media (max-width: 768px) {
   .main-content {
-    padding-bottom: calc(var(--bottom-nav-height) + 14px);
+    padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 18px);
   }
   .page-wrapper {
     padding: 12px 12px 24px;
@@ -256,6 +257,28 @@ input, select, textarea {
   }
   .hide-on-mobile {
     display: none !important;
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .input-field {
+    min-height: 42px;
+  }
+  .mobile-bottom-nav {
+    height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+  }
+}
+
+@media (max-width: 425px) {
+  .modal-panel {
+    padding: 14px;
+  }
+  .page-wrapper {
+    padding: 10px 10px 22px;
+  }
+  .method-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

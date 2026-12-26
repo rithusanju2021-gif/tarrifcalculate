@@ -173,6 +173,8 @@ function parseNonNegOr(val, fallback) {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
+import { SUPPORTED_METHODS } from './pricingEngine';
+
 function normalizeVehicle(v) {
   const t = v.tariff || {};
   const extraRate = parseNonNegOr(t.extra_km_rate ?? t.km_rate ?? v.extra_km_rate, 0);
@@ -188,14 +190,25 @@ function normalizeVehicle(v) {
       included_km: includedKm,
       extra_km_rate: extraRate,
       km_rate: parseNonNegOr(t.km_rate ?? extraRate ?? v.km_rate, 0),
+      one_way_km_rate:
+        t.one_way_km_rate === null || t.one_way_km_rate === undefined || t.one_way_km_rate === ''
+          ? null
+          : parseNonNegOr(t.one_way_km_rate, null),
+      round_trip_km_rate:
+        t.round_trip_km_rate === null || t.round_trip_km_rate === undefined || t.round_trip_km_rate === ''
+          ? null
+          : parseNonNegOr(t.round_trip_km_rate, null),
       min_km_per_day: parseNonNegOr(t.min_km_per_day ?? t.included_km ?? v.min_km_per_day, 250),
       fuel_cost_per_km: parseNonNegOr(t.fuel_cost_per_km ?? v.fuel_cost_per_km, 0),
       driver_bata: parseNonNegOr(t.driver_bata ?? v.driver_bata, 0),
+      night_charge: parseNonNegOr(t.night_charge ?? v.night_charge, 0),
+      discount: parseNonNegOr(t.discount ?? v.discount, 0),
+      custom_base_fee: parseNonNegOr(t.custom_base_fee ?? v.custom_base_fee, 0),
       min_billing_days: Math.max(1, parseInt(t.min_billing_days ?? v.min_billing_days ?? 1, 10) || 1),
-      one_day_tariff_method: ['day_rent', 'per_km', 'legacy_fuel'].includes(t.one_day_tariff_method)
+      one_day_tariff_method: SUPPORTED_METHODS.includes(t.one_day_tariff_method)
         ? t.one_day_tariff_method
         : 'day_rent',
-      multi_day_tariff_method: ['day_rent', 'per_km', 'legacy_fuel'].includes(t.multi_day_tariff_method)
+      multi_day_tariff_method: SUPPORTED_METHODS.includes(t.multi_day_tariff_method)
         ? t.multi_day_tariff_method
         : 'per_km',
       notes: String(t.notes || '').trim(),

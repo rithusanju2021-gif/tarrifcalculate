@@ -13,7 +13,16 @@ import re
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TariffMethod = Literal["day_rent", "per_km", "legacy_fuel"]
+TariffMethod = Literal[
+    "day_rent",
+    "per_km",
+    "per_km_flat",
+    "fixed_daily",
+    "hybrid",
+    "legacy_fuel",
+    "custom",
+]
+TripType = Literal["one_way", "round_trip", "multi_day"]
 LegacySubMethod = Literal["auto", "method_1", "method_2", 1, 2, "1", "2"] | None
 
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -91,13 +100,19 @@ class TariffConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     tariff_method: TariffMethod = "day_rent"
+    trip_type: TripType = "round_trip"
     day_rent: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
     included_km: float = Field(default=250.0, ge=0.0, le=50_000.0)
     extra_km_rate: float = Field(default=0.0, ge=0.0, le=100_000.0)
     km_rate: float = Field(default=0.0, ge=0.0, le=100_000.0)
+    one_way_km_rate: float | None = Field(default=None, ge=0.0, le=100_000.0)
+    round_trip_km_rate: float | None = Field(default=None, ge=0.0, le=100_000.0)
     min_km_per_day: float = Field(default=250.0, ge=0.0, le=50_000.0)
     fuel_cost_per_km: float = Field(default=0.0, ge=0.0, le=100_000.0)
     driver_bata: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    night_charge: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    discount: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
+    custom_base_fee: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
     min_billing_days: int = Field(default=1, ge=1, le=365)
     legacy_sub_method: LegacySubMethod = None
     vehicle_name: str = Field(default="", max_length=120)
@@ -110,6 +125,9 @@ class TariffConfig(BaseModel):
         "min_km_per_day",
         "fuel_cost_per_km",
         "driver_bata",
+        "night_charge",
+        "discount",
+        "custom_base_fee",
     )
     @classmethod
     def check_finite(cls, v: float, info) -> float:
@@ -156,6 +174,9 @@ class MultiDayCalculationRequest(BaseModel):
     days: list[MultiDayEntryRequest] = Field(..., min_length=1, max_length=90)
     min_billing_days: int = Field(default=1, ge=1, le=365)
     package_additional_charges: AdditionalCharges = Field(default_factory=AdditionalCharges)
+    package_night_charge: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    package_discount: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
+    package_total_km_override: float | None = Field(default=None, ge=0.0, le=500_000.0)
 
 
 class LegRequest(BaseModel):

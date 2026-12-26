@@ -71,3 +71,37 @@ test('validateTariffInputs rejects negative, NaN, Infinite, and invalid days', (
   });
   assert.equal(errs.length, 5);
 });
+
+test('Combined Methods A-H, prompt Innova 350km example, night/discount & PY parity match', async () => {
+  const { compareTariffMethods } = await import('../store/pricingEngine.js');
+  const ex = calculateTripTariff({
+    actual_km: 350, trip_days: 1, tariff_method: 'day_rent',
+    day_rent: 1600, included_km: 250, extra_km_rate: 16, driver_bata: 200, vehicle_name: 'Innova',
+  });
+  assert.equal(ex.extra_distance_km, 100);
+  assert.equal(ex.final_amount_paise, 340000);
+
+  assert.equal(calculateTripTariff({ actual_km: 120, tariff_method: 'per_km_flat', km_rate: 15, min_km_per_day: 250, driver_bata: 400 }).final_amount_paise, 220000);
+  assert.equal(calculateTripTariff({ actual_km: 900, trip_days: 2, tariff_method: 'fixed_daily', day_rent: 2500, driver_bata: 500 }).final_amount_paise, 600000);
+  assert.equal(calculateTripTariff({
+    actual_km: 350, tariff_method: 'hybrid', day_rent: 1600, included_km: 250,
+    extra_km_rate: 16, driver_bata: 200, night_charge: 300, discount: 200, additional_charges: { toll: 100 },
+  }).final_amount_paise, 360000);
+  assert.equal(calculateTripTariff({
+    actual_km: 100, tariff_method: 'custom', custom_base_fee: 500, day_rent: 1000,
+    km_rate: 10, included_km: 250, extra_km_rate: 20, driver_bata: 200, discount: 100,
+  }).final_amount_paise, 260000);
+  assert.equal(calculateTripTariff({ actual_km: 100, tariff_method: 'per_km_flat', trip_type: 'one_way', km_rate: 15, one_way_km_rate: 18, round_trip_km_rate: 14 }).final_amount_paise, 180000);
+  assert.equal(calculateTripTariff({ actual_km: 100, tariff_method: 'per_km_flat', trip_type: 'round_trip', km_rate: 15, one_way_km_rate: 18, round_trip_km_rate: 14 }).final_amount_paise, 140000);
+  assert.equal(calculateTripTariff({ actual_km: 10, tariff_method: 'per_km_flat', km_rate: 10, discount: 99999 }).final_amount_paise, 0);
+  assert.equal(compareTariffMethods({ actual_km: 350, day_rent: 1600, included_km: 250, extra_km_rate: 16, km_rate: 16, driver_bata: 200 }).length, 7);
+
+  const md = calculateMultiDayTour(
+    [{ day_number: 1, actual_km: 200, tariff_method: 'day_rent', day_rent: 2000, included_km: 250, driver_bata: 300 }],
+    1, null, 400, 200, 275
+  );
+  assert.equal(md.calculated_distance_km, 200);
+  assert.equal(md.total_distance_km, 275);
+  assert.equal(md.is_total_distance_overridden, true);
+  assert.equal(md.final_amount_paise, 250000);
+});

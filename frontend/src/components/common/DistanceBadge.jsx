@@ -1,7 +1,23 @@
 import React from 'react';
-import { Wifi, Database, Edit3, AlertCircle, Layers, AlertTriangle } from 'lucide-react';
+import { Wifi, Database, Edit3, AlertCircle, Layers, AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 export default function DistanceBadge({ source, error }) {
+  if (source === 'TOTAL_OVERRIDE') {
+    return (
+      <span className="badge badge-purple" title="Total journey distance manually overridden">
+        <Edit3 size={11} />
+        <span>Total Override</span>
+      </span>
+    );
+  }
+  if (source === 'AUTO') {
+    return (
+      <span className="badge badge-live" title="Automatically calculated distance">
+        <CheckCircle2 size={11} />
+        <span>Auto</span>
+      </span>
+    );
+  }
   if (source === 'MANUAL') {
     return (
       <span className="badge badge-manual" title="Manually entered road distance">
@@ -28,15 +44,15 @@ export default function DistanceBadge({ source, error }) {
   }
   if (source === 'MIXED') {
     return (
-      <span className="badge badge-purple" title="Combination of live, cached, and/or manual route legs">
+      <span className="badge badge-purple" title="Combination of automatic and manually modified route legs">
         <Layers size={11} />
-        <span>Mixed</span>
+        <span>Modified</span>
       </span>
     );
   }
   if (source === 'PARTIAL') {
     return (
-      <span className="badge badge-gold" title="Some route legs are unavailable — enter manual KM for failed legs">
+      <span className="badge badge-gold" title="Some route legs are unavailable — enter manual KM or override total distance">
         <AlertTriangle size={11} />
         <span>Partial</span>
       </span>

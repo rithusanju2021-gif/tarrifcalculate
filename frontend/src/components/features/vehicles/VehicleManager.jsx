@@ -28,9 +28,14 @@ const EMPTY_FORM = {
   included_km: 250,
   extra_km_rate: 14,
   km_rate: 14,
+  one_way_km_rate: '',
+  round_trip_km_rate: '',
   min_km_per_day: 250,
   fuel_cost_per_km: 12,
   driver_bata: 400,
+  night_charge: 0,
+  discount: 0,
+  custom_base_fee: 0,
   min_billing_days: 1,
   one_day_tariff_method: 'day_rent',
   multi_day_tariff_method: 'per_km',
@@ -39,7 +44,11 @@ const EMPTY_FORM = {
 
 const METHOD_LABELS = {
   day_rent: 'Day-Rent',
-  per_km: 'Per-KM',
+  per_km: 'Per-KM Min',
+  per_km_flat: 'Per-KM Flat',
+  fixed_daily: 'Fixed Daily',
+  hybrid: 'Hybrid',
+  custom: 'Custom',
   legacy_fuel: 'RTT Fuel',
 };
 
@@ -103,9 +112,14 @@ export default function VehicleManager() {
       included_km: v.tariff.included_km,
       extra_km_rate: v.tariff.extra_km_rate,
       km_rate: v.tariff.km_rate,
+      one_way_km_rate: v.tariff.one_way_km_rate ?? '',
+      round_trip_km_rate: v.tariff.round_trip_km_rate ?? '',
       min_km_per_day: v.tariff.min_km_per_day,
       fuel_cost_per_km: v.tariff.fuel_cost_per_km,
       driver_bata: v.tariff.driver_bata,
+      night_charge: v.tariff.night_charge ?? 0,
+      discount: v.tariff.discount ?? 0,
+      custom_base_fee: v.tariff.custom_base_fee ?? 0,
       min_billing_days: v.tariff.min_billing_days,
       one_day_tariff_method: v.tariff.one_day_tariff_method,
       multi_day_tariff_method: v.tariff.multi_day_tariff_method,
@@ -135,9 +149,14 @@ export default function VehicleManager() {
         included_km: Number(form.included_km),
         extra_km_rate: Number(form.extra_km_rate),
         km_rate: Number(form.km_rate),
+        one_way_km_rate: form.one_way_km_rate === '' ? null : Number(form.one_way_km_rate),
+        round_trip_km_rate: form.round_trip_km_rate === '' ? null : Number(form.round_trip_km_rate),
         min_km_per_day: Number(form.min_km_per_day),
         fuel_cost_per_km: Number(form.fuel_cost_per_km),
         driver_bata: Number(form.driver_bata),
+        night_charge: Number(form.night_charge) || 0,
+        discount: Number(form.discount) || 0,
+        custom_base_fee: Number(form.custom_base_fee) || 0,
         min_billing_days: Number(form.min_billing_days),
         one_day_tariff_method: form.one_day_tariff_method,
         multi_day_tariff_method: form.multi_day_tariff_method,
@@ -264,34 +283,54 @@ export default function VehicleManager() {
                 Computed dynamically from each vehicle&apos;s configured rates (Day-Rent vs Per-KM).
               </div>
             </div>
-            <div className="data-table-wrap">
+            <div className="desktop-only-table data-table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>Vehicle</th>
                     <th>Seats</th>
-                    <th>Day-Rent Est.</th>
-                    <th>Per-KM Est.</th>
-                    <th>Lower Option</th>
+                    <th>Day-Rent</th>
+                    <th>Per-KM Min</th>
+                    <th>Fixed Daily</th>
+                    <th>Hybrid</th>
                   </tr>
                 </thead>
                 <tbody>
                   {vehicles.filter((v) => v.is_active).map((v) => {
                     const dr = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'day_rent', ...v.tariff });
                     const pk = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'per_km', ...v.tariff });
-                    const best = dr.final_amount <= pk.final_amount ? 'Day-Rent' : 'Per-KM';
+                    const fx = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'fixed_daily', ...v.tariff });
+                    const hy = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'hybrid', ...v.tariff });
                     return (
                       <tr key={`cmp-${v.id}`}>
                         <td style={{ fontWeight: 700 }}>{v.name}</td>
                         <td className="tabular">{v.seating_capacity}</td>
                         <td className="tabular">₹{formatINR(dr.final_amount)}</td>
                         <td className="tabular">₹{formatINR(pk.final_amount)}</td>
-                        <td><span className={`badge ${best === 'Day-Rent' ? 'badge-live' : 'badge-purple'}`}>{best}</span></td>
+                        <td className="tabular">₹{formatINR(fx.final_amount)}</td>
+                        <td className="tabular">₹{formatINR(hy.final_amount)}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
+            </div>
+            <div className="mobile-only-cards">
+              {vehicles.filter((v) => v.is_active).map((v) => {
+                const dr = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'day_rent', ...v.tariff });
+                const pk = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'per_km', ...v.tariff });
+                const fx = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'fixed_daily', ...v.tariff });
+                return (
+                  <div key={`mcmp-${v.id}`} className="card-inset" style={{ fontSize: '0.78rem' }}>
+                    <div style={{ fontWeight: 700, marginBottom: '4px' }}>{v.name} ({v.seating_capacity} Seats)</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4px' }}>
+                      <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>DAY-RENT</div><strong className="tabular">₹{formatINR(dr.final_amount)}</strong></div>
+                      <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>PER-KM</div><strong className="tabular">₹{formatINR(pk.final_amount)}</strong></div>
+                      <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>FIXED</div><strong className="tabular">₹{formatINR(fx.final_amount)}</strong></div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -347,6 +386,11 @@ export default function VehicleManager() {
                 <div><label className="label-text">Driver Bata / Day (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.driver_bata} onChange={(e) => setForm({ ...form, driver_bata: e.target.value })} /></div>
                 <div><label className="label-text">Min Billing Days</label><input type="number" min="1" step="1" className="input-field tabular" value={form.min_billing_days} onChange={(e) => setForm({ ...form, min_billing_days: e.target.value })} /></div>
                 <div><label className="label-text">Fuel / KM (Legacy RTT)</label><input type="number" min="0" step="0.5" className="input-field tabular" value={form.fuel_cost_per_km} onChange={(e) => setForm({ ...form, fuel_cost_per_km: e.target.value })} /></div>
+                <div><label className="label-text">One-Way KM Rate (opt.)</label><input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Default KM rate" value={form.one_way_km_rate} onChange={(e) => setForm({ ...form, one_way_km_rate: e.target.value })} /></div>
+                <div><label className="label-text">Round-Trip KM Rate (opt.)</label><input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Default KM rate" value={form.round_trip_km_rate} onChange={(e) => setForm({ ...form, round_trip_km_rate: e.target.value })} /></div>
+                <div><label className="label-text">Default Night Charge (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.night_charge} onChange={(e) => setForm({ ...form, night_charge: e.target.value })} /></div>
+                <div><label className="label-text">Default Discount (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} /></div>
+                <div><label className="label-text">Custom Base Fee (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.custom_base_fee} onChange={(e) => setForm({ ...form, custom_base_fee: e.target.value })} /></div>
               </div>
 
               <div className="grid-form-2">
@@ -355,6 +399,10 @@ export default function VehicleManager() {
                   <select className="input-field" value={form.one_day_tariff_method} onChange={(e) => setForm({ ...form, one_day_tariff_method: e.target.value })}>
                     <option value="day_rent">Day-Rent (Incl. KM + Extra)</option>
                     <option value="per_km">Per-KM (Min Billing)</option>
+                    <option value="per_km_flat">Per-KM Flat (No Min)</option>
+                    <option value="fixed_daily">Fixed Daily Rental</option>
+                    <option value="hybrid">Hybrid Pricing</option>
+                    <option value="custom">Custom Formula</option>
                     <option value="legacy_fuel">Legacy RTT Fuel/KM</option>
                   </select>
                 </div>
@@ -363,6 +411,10 @@ export default function VehicleManager() {
                   <select className="input-field" value={form.multi_day_tariff_method} onChange={(e) => setForm({ ...form, multi_day_tariff_method: e.target.value })}>
                     <option value="per_km">Per-KM (Min Billing)</option>
                     <option value="day_rent">Day-Rent (Incl. KM + Extra)</option>
+                    <option value="per_km_flat">Per-KM Flat (No Min)</option>
+                    <option value="fixed_daily">Fixed Daily Rental</option>
+                    <option value="hybrid">Hybrid Pricing</option>
+                    <option value="custom">Custom Formula</option>
                     <option value="legacy_fuel">Legacy RTT Fuel/KM</option>
                   </select>
                 </div>

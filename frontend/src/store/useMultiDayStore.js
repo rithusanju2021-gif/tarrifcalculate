@@ -123,6 +123,9 @@ export const useMultiDayStore = create((set, get) => {
     calculatingDayIds: {},
     minBillingDaysOverride: saved?.minBillingDaysOverride ?? null,
     packageAdditionalCharges: saved?.packageAdditionalCharges || EMPTY_CHARGES,
+    packageNightCharge: saved?.packageNightCharge ?? 0,
+    packageDiscount: saved?.packageDiscount ?? 0,
+    packageTotalKmOverride: saved?.packageTotalKmOverride ?? null,
     customer: saved?.customer || EMPTY_CUSTOMER,
 
     persistState: () => {
@@ -135,6 +138,9 @@ export const useMultiDayStore = create((set, get) => {
           days: s.days,
           minBillingDaysOverride: s.minBillingDaysOverride,
           packageAdditionalCharges: s.packageAdditionalCharges,
+          packageNightCharge: s.packageNightCharge,
+          packageDiscount: s.packageDiscount,
+          packageTotalKmOverride: s.packageTotalKmOverride,
           customer: s.customer,
         })
       );
@@ -157,6 +163,45 @@ export const useMultiDayStore = create((set, get) => {
 
     setPackageAdditionalCharges: (updates) => {
       set({ packageAdditionalCharges: { ...get().packageAdditionalCharges, ...updates } });
+      get().persistState();
+    },
+
+    setPackageNightCharge: (val) => {
+      const n = val === '' || val === null ? 0 : parseFloat(val);
+      set({ packageNightCharge: Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0 });
+      get().persistState();
+    },
+
+    setPackageDiscount: (val) => {
+      const n = val === '' || val === null ? 0 : parseFloat(val);
+      set({ packageDiscount: Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0 });
+      get().persistState();
+    },
+
+    setPackageTotalKmOverride: (val) => {
+      if (val === '' || val === null || val === undefined) {
+        set({ packageTotalKmOverride: null });
+        get().persistState();
+        return;
+      }
+      const parsed = parseFloat(val);
+      if (!Number.isFinite(parsed) || parsed < 0) return;
+      set({ packageTotalKmOverride: Math.round(parsed * 100) / 100 });
+      get().persistState();
+    },
+
+    setDayTotalKmOverride: (dayIndex, val) => {
+      const nextVal =
+        val === '' || val === null || val === undefined
+          ? null
+          : Number.isFinite(parseFloat(val)) && parseFloat(val) >= 0
+            ? Math.round(parseFloat(val) * 100) / 100
+            : undefined;
+      if (nextVal === undefined) return;
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, manualTotalKmOverride: nextVal } : d
+      );
+      set({ days: updated });
       get().persistState();
     },
 
@@ -387,6 +432,9 @@ export const useMultiDayStore = create((set, get) => {
         activeDayIndex: 0,
         minBillingDaysOverride: null,
         packageAdditionalCharges: EMPTY_CHARGES,
+        packageNightCharge: 0,
+        packageDiscount: 0,
+        packageTotalKmOverride: null,
         customer: EMPTY_CUSTOMER,
       });
     },
@@ -398,6 +446,9 @@ export const useMultiDayStore = create((set, get) => {
         activeDayIndex: 0,
         minBillingDaysOverride: snapshot.minBillingDaysOverride ?? null,
         packageAdditionalCharges: snapshot.packageAdditionalCharges || EMPTY_CHARGES,
+        packageNightCharge: snapshot.packageNightCharge ?? 0,
+        packageDiscount: snapshot.packageDiscount ?? 0,
+        packageTotalKmOverride: snapshot.packageTotalKmOverride ?? null,
         customer: snapshot.customer || EMPTY_CUSTOMER,
       });
       get().persistState();
@@ -505,12 +556,27 @@ export const useMultiDayStore = create((set, get) => {
     },
 
     getTourTotals: (vehicleTariff) => {
-      const { days, minBillingDaysOverride, packageAdditionalCharges } = get();
+      const {
+        days,
+        minBillingDaysOverride,
+        packageAdditionalCharges,
+        packageNightCharge,
+        packageDiscount,
+        packageTotalKmOverride,
+      } = get();
       const base = vehicleTariff || {};
       const dayConfigs = days.map((day) => {
         const ov = day.tariffOverrides || {};
+        const hasDayOverride =
+          day.manualTotalKmOverride !== null &&
+          day.manualTotalKmOverride !== undefined &&
+          day.manualTotalKmOverride !== '';
+        const finalDayKm = hasDayOverride ? Number(day.manualTotalKmOverride) : day.actual_km;
         return {
           ...day,
+          calculated_km: day.actual_km,
+          actual_km: finalDayKm,
+          is_day_km_overridden: hasDayOverride,
           tariff_method: day.tariffMethodOverride || ov.tariff_method || base.multi_day_tariff_method || 'per_km',
           day_rent: ov.day_rent ?? base.day_rent ?? 0,
           included_km: ov.included_km ?? base.included_km ?? 250,
@@ -519,11 +585,21 @@ export const useMultiDayStore = create((set, get) => {
           min_km_per_day: ov.min_km_per_day ?? base.min_km_per_day ?? base.included_km ?? 250,
           fuel_cost_per_km: ov.fuel_cost_per_km ?? base.fuel_cost_per_km ?? 0,
           driver_bata: ov.driver_bata ?? base.driver_bata ?? 0,
+          night_charge: ov.night_charge ?? 0,
+          discount: ov.discount ?? 0,
+          custom_base_fee: ov.custom_base_fee ?? base.custom_base_fee ?? 0,
           legacy_sub_method: day.legacySubMethod ?? null,
         };
       });
       const minDays = minBillingDaysOverride ?? base.min_billing_days ?? 1;
-      return calculateMultiDayTour(dayConfigs, minDays, packageAdditionalCharges);
+      return calculateMultiDayTour(
+        dayConfigs,
+        minDays,
+        packageAdditionalCharges,
+        packageNightCharge,
+        packageDiscount,
+        packageTotalKmOverride
+      );
     },
   };
 });

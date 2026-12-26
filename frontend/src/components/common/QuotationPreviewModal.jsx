@@ -148,6 +148,12 @@ export default function QuotationPreviewModal({
                   {Number(details.summary.additional_charges_total) > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Package Additional Charges</span><strong className="tabular">₹{formatINR(details.summary.additional_charges_total)}</strong></div>
                   )}
+                  {Number(details.summary.night_charge) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Night Charges</span><strong className="tabular">₹{formatINR(details.summary.night_charge)}</strong></div>
+                  )}
+                  {Number(details.summary.discount_amount) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#047857' }}><span>Discount</span><strong className="tabular">−₹{formatINR(details.summary.discount_amount)}</strong></div>
+                  )}
                 </div>
               )}
             </>

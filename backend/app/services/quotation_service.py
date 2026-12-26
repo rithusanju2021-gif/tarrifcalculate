@@ -243,6 +243,10 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
         t_rows.append([Paragraph("Driver Bata", s_body), Paragraph(_fmt_rs(calc.get("driver_bata_total")), s_body)])
         if _safe_float(calc.get("additional_charges_total")) > 0:
             t_rows.append([Paragraph("Additional Charges (Toll / Parking / Permit / Other)", s_body), Paragraph(_fmt_rs(calc.get("additional_charges_total")), s_body)])
+        if _safe_float(calc.get("night_charge")) > 0:
+            t_rows.append([Paragraph("Night Charge", s_body), Paragraph(_fmt_rs(calc.get("night_charge")), s_body)])
+        if _safe_float(calc.get("discount_amount")) > 0:
+            t_rows.append([Paragraph("Discount", s_body), Paragraph(f"-{_fmt_rs(calc.get('discount_amount'))}", s_body)])
         t_rows.append([Paragraph("<b>Final Estimated Amount</b>", s_bold), Paragraph(f"<b>{_fmt_rs(total_cost)}</b>", s_bold)])
 
         t_tbl = Table(t_rows, colWidths=[315, 220], repeatRows=1)
@@ -334,6 +338,10 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
                 sum_rows.append([Paragraph(adj_label, s_body), Paragraph(_fmt_rs(summary.get("min_day_adjustment")), s_body)])
             if _safe_float(summary.get("additional_charges_total")) > 0:
                 sum_rows.append([Paragraph("Package Additional Charges", s_body), Paragraph(_fmt_rs(summary.get("additional_charges_total")), s_body)])
+            if _safe_float(summary.get("night_charge")) > 0:
+                sum_rows.append([Paragraph("Night Charges", s_body), Paragraph(_fmt_rs(summary.get("night_charge")), s_body)])
+            if _safe_float(summary.get("discount_amount")) > 0:
+                sum_rows.append([Paragraph("Discount", s_body), Paragraph(f"-{_fmt_rs(summary.get('discount_amount'))}", s_body)])
 
             s_tbl = Table(sum_rows, colWidths=[315, 220])
             s_tbl.setStyle(TableStyle([
@@ -446,6 +454,10 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
             lines.append(f"- Driver Bata: {_fmt_inr_symbol(calc.get('driver_bata_total'))}")
             if _safe_float(calc.get("additional_charges_total")) > 0:
                 lines.append(f"- Additional Charges: {_fmt_inr_symbol(calc.get('additional_charges_total'))}")
+            if _safe_float(calc.get("night_charge")) > 0:
+                lines.append(f"- Night Charge: {_fmt_inr_symbol(calc.get('night_charge'))}")
+            if _safe_float(calc.get("discount_amount")) > 0:
+                lines.append(f"- Discount: -{_fmt_inr_symbol(calc.get('discount_amount'))}")
             if calc.get("formula"):
                 lines.append(f"_Formula: {str(calc['formula']).replace('Rs. ', '₹')}_")
     else:
@@ -474,8 +486,12 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
             lines.append(f"- Driver Bata Total: {_fmt_inr_symbol(summary.get('driver_bata_total'))}")
             if _safe_float(summary.get("min_day_adjustment")) > 0:
                 lines.append(f"- Min Billing Day Adjustment: {_fmt_inr_symbol(summary.get('min_day_adjustment'))}")
+            if _safe_float(summary.get("night_charge")) > 0:
+                lines.append(f"- Night Charges: {_fmt_inr_symbol(summary.get('night_charge'))}")
             if _safe_float(summary.get("additional_charges_total")) > 0:
                 lines.append(f"- Package Additional Charges: {_fmt_inr_symbol(summary.get('additional_charges_total'))}")
+            if _safe_float(summary.get("discount_amount")) > 0:
+                lines.append(f"- Discount: -{_fmt_inr_symbol(summary.get('discount_amount'))}")
 
     lines.extend([
         "------------------------",

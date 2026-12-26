@@ -185,3 +185,26 @@ def test_pdf_multiday_pagination_long_names_and_indian_whatsapp():
     wa_res = client.post("/api/exports/whatsapp", json=payload)
     assert wa_res.status_code == 200
     assert "1,36,500.00" in wa_res.json()["text"]
+
+
+def test_compare_endpoint_returns_all_seven_methods():
+    client = TestClient(create_app())
+    res = client.post(
+        "/api/calculator/compare",
+        json={
+            "actual_km": 350,
+            "trip_days": 1,
+            "day_rent": 1600,
+            "included_km": 250,
+            "extra_km_rate": 16,
+            "km_rate": 16,
+            "min_km_per_day": 250,
+            "driver_bata": 200,
+            "vehicle_name": "Innova",
+        },
+    )
+    assert res.status_code == 200
+    methods = res.json()["methods"]
+    assert len(methods) == 7
+    day_rent_row = next(m for m in methods if m["tariff_method"] == "day_rent")
+    assert day_rent_row["final_amount_paise"] == 340000

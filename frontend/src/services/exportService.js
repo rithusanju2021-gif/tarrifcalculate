@@ -80,6 +80,8 @@ export function buildLocalWhatsAppText(payload) {
       if (Number(calc.fuel_charge) > 0) lines.push(`- Fuel Charge: ₹${formatINR(calc.fuel_charge)}`);
       lines.push(`- Driver Bata: ₹${formatINR(calc.driver_bata_total)}`);
       if (Number(calc.additional_charges_total) > 0) lines.push(`- Additional Charges: ₹${formatINR(calc.additional_charges_total)}`);
+      if (Number(calc.night_charge) > 0) lines.push(`- Night Charge: ₹${formatINR(calc.night_charge)}`);
+      if (Number(calc.discount_amount) > 0) lines.push(`- Discount: -₹${formatINR(calc.discount_amount)}`);
       if (calc.formula) lines.push(`_Formula: ${String(calc.formula).replaceAll('Rs. ', '₹')}_`);
     }
   } else {
@@ -102,7 +104,9 @@ export function buildLocalWhatsAppText(payload) {
       if (Number(summary.fuel_charge) > 0) lines.push(`- Fuel Charges: ₹${formatINR(summary.fuel_charge)}`);
       lines.push(`- Driver Bata Total: ₹${formatINR(summary.driver_bata_total)}`);
       if (Number(summary.min_day_adjustment) > 0) lines.push(`- Min Billing Day Adjustment: ₹${formatINR(summary.min_day_adjustment)}`);
+      if (Number(summary.night_charge) > 0) lines.push(`- Night Charges: ₹${formatINR(summary.night_charge)}`);
       if (Number(summary.additional_charges_total) > 0) lines.push(`- Package Additional Charges: ₹${formatINR(summary.additional_charges_total)}`);
+      if (Number(summary.discount_amount) > 0) lines.push(`- Discount: -₹${formatINR(summary.discount_amount)}`);
     }
   }
 

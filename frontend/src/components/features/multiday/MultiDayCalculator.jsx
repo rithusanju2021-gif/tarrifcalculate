@@ -92,6 +92,8 @@ export default function MultiDayCalculator() {
       summary: {
         days_count: tourTotals.days_count,
         chargeable_days: tourTotals.chargeable_days,
+        calculated_distance_km: tourTotals.calculated_distance_km,
+        is_total_distance_overridden: tourTotals.is_total_distance_overridden,
         total_distance_km: tourTotals.total_distance_km,
         included_distance_km: tourTotals.included_distance_km,
         extra_distance_km: tourTotals.extra_distance_km,
@@ -99,6 +101,8 @@ export default function MultiDayCalculator() {
         extra_km_charge: tourTotals.extra_km_charge,
         fuel_charge: tourTotals.fuel_charge,
         driver_bata_total: tourTotals.driver_bata_total,
+        night_charge: tourTotals.night_charge,
+        discount_amount: tourTotals.discount_amount,
         min_day_adjustment: tourTotals.min_day_adjustment,
         min_day_adjustment_detail: tourTotals.min_day_adjustment_detail,
         additional_charges_total: tourTotals.additional_charges_total,
@@ -144,6 +148,9 @@ export default function MultiDayCalculator() {
         days: store.days,
         minBillingDaysOverride: store.minBillingDaysOverride,
         packageAdditionalCharges: store.packageAdditionalCharges,
+        packageNightCharge: store.packageNightCharge,
+        packageDiscount: store.packageDiscount,
+        packageTotalKmOverride: store.packageTotalKmOverride,
         customer: store.customer,
       },
       exportPayload: buildExportPayload(),
@@ -161,6 +168,9 @@ export default function MultiDayCalculator() {
         min_km_per_day: currentDayCalc.min_km_per_day,
         fuel_cost_per_km: currentDayCalc.fuel_cost_per_km,
         driver_bata: currentDayCalc.driver_bata_per_day,
+        night_charge: currentDayCalc.night_charge,
+        discount: currentDayCalc.discount_amount,
+        custom_base_fee: currentDayCalc.custom_base_fee,
         min_billing_days: 1,
         legacy_sub_method: currentDay?.legacySubMethod ?? null,
       }
@@ -382,10 +392,10 @@ export default function MultiDayCalculator() {
             </label>
           </div>
 
-          <div className="card no-print">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
               <h3 style={{ fontSize: '0.94rem', fontWeight: 700 }}>Day {store.activeDayIndex + 1} Route Legs</h3>
-              <button type="button" className="btn-secondary" style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.74rem' }} disabled={isCurrentDayCalculating} onClick={() => store.calculateDayDistances(store.activeDayIndex)}>
+              <button type="button" className="btn-secondary no-print" style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.74rem' }} disabled={isCurrentDayCalculating} onClick={() => store.calculateDayDistances(store.activeDayIndex)}>
                 <RefreshCw size={12} className={isCurrentDayCalculating ? 'spin' : undefined} /> Recalculate
               </button>
             </div>
@@ -439,6 +449,32 @@ export default function MultiDayCalculator() {
                 </div>
               </>
             )}
+            <div className="card-inset no-print" style={{ marginTop: '10px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                <label className="label-text" htmlFor={`md-day-km-override-${store.activeDayIndex}`} style={{ marginBottom: 0 }}>
+                  Day {store.activeDayIndex + 1} Total Distance Override (KM)
+                </label>
+                {currentDay.manualTotalKmOverride != null && <DistanceBadge source="TOTAL_OVERRIDE" />}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                <input
+                  id={`md-day-km-override-${store.activeDayIndex}`}
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  className="input-field tabular"
+                  style={{ flex: '1 1 130px', fontWeight: 700 }}
+                  placeholder={`Auto legs: ${Number(currentDay.actual_km || 0).toFixed(2)} km`}
+                  value={currentDay.manualTotalKmOverride ?? ''}
+                  onChange={(e) => store.setDayTotalKmOverride(store.activeDayIndex, e.target.value)}
+                />
+                {currentDay.manualTotalKmOverride != null && (
+                  <button type="button" className="btn-secondary" style={{ minHeight: '36px', fontSize: '0.74rem', padding: '4px 10px' }} onClick={() => store.setDayTotalKmOverride(store.activeDayIndex, '')}>
+                    Reset to Auto
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
           <CustomerInfoCard
@@ -459,7 +495,7 @@ export default function MultiDayCalculator() {
             onChangeLegacySubMethod={(sub) => store.setDayLegacySubMethod(store.activeDayIndex, sub)}
             onResetDefaults={() => store.resetDayTariffOverrides(store.activeDayIndex)}
             vehicleName={selectedVehicle?.name}
-            actualKm={currentDay.actual_km}
+            actualKm={currentDayCalc?.total_distance_km ?? currentDay.actual_km}
             showMinDays={false}
           />
 
@@ -480,6 +516,34 @@ export default function MultiDayCalculator() {
                 <div><label className="label-text" htmlFor="md-parking">Parking (₹)</label><input id="md-parking" type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.parking} onChange={(e) => store.setPackageAdditionalCharges({ parking: parseNonNeg(e.target.value, 0) })} /></div>
                 <div><label className="label-text" htmlFor="md-other">Other (₹)</label><input id="md-other" type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.other ?? 0} onChange={(e) => store.setPackageAdditionalCharges({ other: parseNonNeg(e.target.value, 0) })} /></div>
                 <div><label className="label-text" htmlFor="md-other-label">Other Label</label><input id="md-other-label" type="text" className="input-field" value={store.packageAdditionalCharges.other_label ?? 'Other Charges'} onChange={(e) => store.setPackageAdditionalCharges({ other_label: e.target.value })} placeholder="e.g. Hill Entry Fee" /></div>
+                <div><label className="label-text" htmlFor="md-night">Night Charge (₹)</label><input id="md-night" type="number" min="0" className="input-field tabular" value={store.packageNightCharge ?? 0} onChange={(e) => store.setPackageNightCharge(e.target.value)} /></div>
+                <div><label className="label-text" htmlFor="md-discount">Discount (₹)</label><input id="md-discount" type="number" min="0" className="input-field tabular" value={store.packageDiscount ?? 0} onChange={(e) => store.setPackageDiscount(e.target.value)} /></div>
+              </div>
+              <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                  <label className="label-text" htmlFor="md-pkg-km-override" style={{ marginBottom: 0 }}>
+                    TOTAL JOURNEY DISTANCE (KM) — Package Override
+                  </label>
+                  {tourTotals.is_total_distance_overridden && <DistanceBadge source="TOTAL_OVERRIDE" />}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    id="md-pkg-km-override"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    className="input-field tabular"
+                    style={{ flex: '1 1 130px', fontWeight: 700 }}
+                    placeholder={`Sum of days: ${formatKm(tourTotals.calculated_distance_km)} km`}
+                    value={store.packageTotalKmOverride ?? ''}
+                    onChange={(e) => store.setPackageTotalKmOverride(e.target.value)}
+                  />
+                  {tourTotals.is_total_distance_overridden && (
+                    <button type="button" className="btn-secondary" style={{ minHeight: '36px', fontSize: '0.74rem', padding: '4px 10px' }} onClick={() => store.setPackageTotalKmOverride('')}>
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -512,8 +576,14 @@ export default function MultiDayCalculator() {
               {tourTotals.min_day_adjustment > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Min-Day Adjustment</span><strong className="tabular">₹{formatINR(tourTotals.min_day_adjustment)}</strong></div>
               )}
+              {tourTotals.night_charge > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Night Charges</span><strong className="tabular">₹{formatINR(tourTotals.night_charge)}</strong></div>
+              )}
               {tourTotals.additional_charges_total > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Additional Charges</span><strong className="tabular">₹{formatINR(tourTotals.additional_charges_total)}</strong></div>
+              )}
+              {tourTotals.discount_amount > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--accent-emerald)' }}>Discount</span><strong className="tabular" style={{ color: 'var(--accent-emerald)' }}>−₹{formatINR(tourTotals.discount_amount)}</strong></div>
               )}
             </div>
 

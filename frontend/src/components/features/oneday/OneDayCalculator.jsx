@@ -24,6 +24,7 @@ import {
   useOneDayStore,
   MADURAI_RAMESWARAM_PRESET,
   CHENNAI_HERITAGE_PRESET,
+  D2D_QUICK_ROUTES,
 } from '../../../store/useOneDayStore';
 import { useVehicleStore } from '../../../store/useVehicleStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
@@ -52,10 +53,11 @@ export default function OneDayCalculator() {
 
   const selectedVehicle = getSelectedVehicle();
   const activeVehicles = vehicles.filter((v) => v.is_active);
-  const { config: tariffConfig, result: calc } = store.getCalculation(
+  const { config: tariffConfig, result: calc, finalKm, isTotalOverridden } = store.getCalculation(
     selectedVehicle?.tariff,
     selectedVehicle?.name
   );
+  const distSummary = store.getDistanceSummary();
 
   const [validationMsg, setValidationMsg] = useState('');
   const [notice, setNotice] = useState('');
@@ -63,6 +65,7 @@ export default function OneDayCalculator() {
   const [isCopied, setIsCopied] = useState(false);
   const [pendingRemoveStop, setPendingRemoveStop] = useState(null);
   const [manualDrafts, setManualDrafts] = useState({});
+  const [totalKmDraft, setTotalKmDraft] = useState('');
   const [showPreview, setShowPreview] = useState(false);
   const [optSuggestion, setOptSuggestion] = useState(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
@@ -148,6 +151,10 @@ export default function OneDayCalculator() {
     company,
     details: {
       route_sequence: routeSequenceText,
+      distance_mode: distSummary.distanceMode,
+      auto_total_km: distSummary.autoTotalKm,
+      calculated_total_km: distSummary.calculatedTotalKm,
+      is_total_overridden: isTotalOverridden,
       legs: store.legs,
       calculation: calc,
     },
@@ -197,12 +204,14 @@ export default function OneDayCalculator() {
       totalKm: calc.total_distance_km,
       totalCost: calc.final_amount,
       methodLabel: calc.method_label,
-      hasRoutingError: store.hasRoutingError,
+      hasRoutingError: store.hasRoutingError && !isTotalOverridden,
       snapshot: {
         title: store.tripName.trim(),
         stops: store.stops,
         includeReturn: store.includeReturn,
         manualOverrides: store.manualOverrides,
+        manualTotalKmOverride: store.manualTotalKmOverride,
+        autoTotalKm: store.autoTotalKm,
         legs: store.legs,
         totalKm: store.totalKm,
         totalDurationMin: store.totalDurationMin,
@@ -212,6 +221,8 @@ export default function OneDayCalculator() {
         tariffMethodOverride: store.tariffMethodOverride,
         legacySubMethod: store.legacySubMethod,
         additionalCharges: store.additionalCharges,
+        nightCharge: store.nightCharge,
+        discount: store.discount,
         customer: store.customer,
       },
       exportPayload: buildExportPayload(),
@@ -242,14 +253,33 @@ export default function OneDayCalculator() {
       >
         <div style={{ flex: '1 1 280px', minWidth: 0 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-            <span className="badge badge-gold">One-Day Calculator</span>
-            {store.routeSource && <DistanceBadge source={store.routeSource} />}
-            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setOptSuggestion(null); store.loadPreset(MADURAI_RAMESWARAM_PRESET); }}>
+            <span className="badge badge-gold">One-Day &amp; Destination-to-Destination</span>
+            <DistanceBadge source={isTotalOverridden ? 'TOTAL_OVERRIDE' : (store.routeSource || distSummary.distanceMode)} />
+            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setTotalKmDraft(''); setOptSuggestion(null); store.loadPreset(MADURAI_RAMESWARAM_PRESET); }}>
               Madurai–Rameswaram Preset
             </button>
-            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setOptSuggestion(null); store.loadPreset(CHENNAI_HERITAGE_PRESET); }}>
+            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setTotalKmDraft(''); setOptSuggestion(null); store.loadPreset(CHENNAI_HERITAGE_PRESET); }}>
               Chennai Heritage
             </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflowX: 'auto', paddingBottom: '6px' }}>
+            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>Quick D2D:</span>
+            {D2D_QUICK_ROUTES.map((r) => (
+              <button
+                key={r.label}
+                type="button"
+                className="badge badge-cached"
+                style={{ cursor: 'pointer', flexShrink: 0 }}
+                onClick={() => {
+                  setManualDrafts({});
+                  setTotalKmDraft('');
+                  setOptSuggestion(null);
+                  store.loadPreset({ tripName: r.tripName, stops: r.stops, includeReturn: false });
+                }}
+              >
+                {r.label}
+              </button>
+            ))}
           </div>
           <label className="label-text" htmlFor="oneday-trip-title">Trip Name</label>
           <input
@@ -583,18 +613,80 @@ export default function OneDayCalculator() {
               </>
             )}
 
-            <div className="card-inset" style={{ marginTop: '12px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontWeight: 700, fontSize: '0.86rem' }}>
-                Total Distance {store.hasRoutingError ? '(Partial)' : ''}
-              </span>
-              <span className="tabular" style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-gold)' }}>
-                {store.totalKm.toFixed(2)} km
-                {store.totalDurationMin > 0 && (
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500, marginLeft: '6px' }}>
-                    (~{Math.floor(store.totalDurationMin / 60)}h {Math.round(store.totalDurationMin % 60)}m)
-                  </span>
-                )}
-              </span>
+            <div className="card-inset" style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontWeight: 700, fontSize: '0.84rem' }}>
+                  Calculated Legs Total {store.hasRoutingError ? '(Partial)' : ''}
+                </span>
+                <span className="tabular" style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-secondary)' }}>
+                  {distSummary.calculatedTotalKm.toFixed(2)} km
+                  {store.totalDurationMin > 0 && (
+                    <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 500, marginLeft: '6px' }}>
+                      (~{Math.floor(store.totalDurationMin / 60)}h {Math.round(store.totalDurationMin % 60)}m)
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '6px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                <div>Auto legs: <strong className="tabular">{distSummary.autoTotalKm.toFixed(2)} km</strong></div>
+                <div>Manual leg edits: <strong>{distSummary.manualLegCount}</strong></div>
+                <div>Mode: <strong style={{ color: 'var(--text-heading)' }}>{distSummary.distanceMode.replace('_', ' ')}</strong></div>
+              </div>
+
+              <div style={{ paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
+                  <label className="label-text" htmlFor="oneday-total-km-override" style={{ marginBottom: 0 }}>
+                    TOTAL JOURNEY DISTANCE (KM) — Independent Override
+                  </label>
+                  <DistanceBadge source={isTotalOverridden ? 'TOTAL_OVERRIDE' : distSummary.distanceMode} />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    id="oneday-total-km-override"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    className="input-field tabular"
+                    style={{ flex: '1 1 140px', fontWeight: 700 }}
+                    placeholder={`Auto: ${distSummary.calculatedTotalKm.toFixed(2)} km`}
+                    value={
+                      totalKmDraft !== ''
+                        ? totalKmDraft
+                        : store.manualTotalKmOverride !== null
+                          ? String(store.manualTotalKmOverride)
+                          : ''
+                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setTotalKmDraft(raw);
+                      if (raw === '') {
+                        store.clearManualTotalKmOverride();
+                      } else {
+                        store.setManualTotalKmOverride(raw);
+                      }
+                    }}
+                  />
+                  {isTotalOverridden && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ minHeight: '38px', fontSize: '0.76rem', padding: '5px 10px' }}
+                      onClick={() => {
+                        setTotalKmDraft('');
+                        store.clearManualTotalKmOverride();
+                        flashNotice('Total distance override cleared — using calculated legs total.');
+                      }}
+                    >
+                      Reset to Auto
+                    </button>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Authoritative distance for tariff: <strong className="tabular">{finalKm.toFixed(2)} km</strong>
+                  {isTotalOverridden ? ' (preserved even if routing recalculates or fails).' : ' (enter a value above to override without losing automatic leg distances).'}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -615,7 +707,7 @@ export default function OneDayCalculator() {
             onChangeLegacySubMethod={store.setLegacySubMethod}
             onResetDefaults={store.resetTariffOverrides}
             vehicleName={selectedVehicle?.name}
-            actualKm={store.totalKm}
+            actualKm={finalKm}
             additionalCharges={store.additionalCharges}
             onChangeAdditionalCharges={store.setAdditionalCharges}
           />
@@ -629,10 +721,10 @@ export default function OneDayCalculator() {
               <MethodBadge tariffMethod={calc.tariff_method} legacyAppliedMethod={calc.legacy_applied_method} isManualOverride={calc.is_manual_override} />
             </div>
 
-            {store.hasRoutingError && (
+            {store.hasRoutingError && !isTotalOverridden && (
               <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
                 <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span>Some legs failed to route. Amount below includes only resolved legs.</span>
+                <span>Some legs failed to route. Amount below includes only resolved legs — enter manual leg KM or override Total Journey Distance.</span>
               </div>
             )}
 

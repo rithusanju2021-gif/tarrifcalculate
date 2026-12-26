@@ -60,6 +60,26 @@ function loadSession() {
 // Monotonic request token prevents stale async routing responses overwriting newer edits
 let oneDayRequestToken = 0;
 
+export const D2D_QUICK_ROUTES = [
+  { label: 'Madurai → Chennai', tripName: 'Madurai to Chennai', stops: [{ id: 'd2d-mdu', name: 'Madurai', lat: 9.9252, lng: 78.1198 }, { id: 'd2d-maa', name: 'Chennai', lat: 13.0827, lng: 80.2707 }] },
+  { label: 'Madurai → Rameswaram', tripName: 'Madurai to Rameswaram', stops: [{ id: 'd2d-mdu2', name: 'Madurai', lat: 9.9252, lng: 78.1198 }, { id: 'd2d-rmm', name: 'Rameswaram', lat: 9.2876, lng: 79.3129 }] },
+  { label: 'Madurai → Kanyakumari', tripName: 'Madurai to Kanyakumari', stops: [{ id: 'd2d-mdu3', name: 'Madurai', lat: 9.9252, lng: 78.1198 }, { id: 'd2d-kk', name: 'Kanyakumari', lat: 8.0883, lng: 77.5385 }] },
+  { label: 'Madurai → Coimbatore', tripName: 'Madurai to Coimbatore', stops: [{ id: 'd2d-mdu4', name: 'Madurai', lat: 9.9252, lng: 78.1198 }, { id: 'd2d-cbe', name: 'Coimbatore', lat: 11.0168, lng: 76.9558 }] },
+  { label: 'Rameswaram → Kanyakumari', tripName: 'Rameswaram to Kanyakumari', stops: [{ id: 'd2d-rmm2', name: 'Rameswaram', lat: 9.2876, lng: 79.3129 }, { id: 'd2d-kk2', name: 'Kanyakumari', lat: 8.0883, lng: 77.5385 }] },
+  { label: 'Chennai → Bengaluru', tripName: 'Chennai to Bengaluru', stops: [{ id: 'd2d-maa2', name: 'Chennai', lat: 13.0827, lng: 80.2707 }, { id: 'd2d-blr', name: 'Bengaluru', lat: 12.9716, lng: 77.5946 }] },
+];
+
+export function resolveDistanceMode({ legs = [], manualOverrides = {}, manualTotalKmOverride = null }) {
+  if (manualTotalKmOverride !== null && manualTotalKmOverride !== undefined && manualTotalKmOverride !== '') {
+    return 'TOTAL_OVERRIDE';
+  }
+  const hasManualLegs = Object.keys(manualOverrides || {}).length > 0;
+  const hasAutoLegs = (legs || []).some((l) => l.success && (l.source === 'LIVE' || l.source === 'CACHED'));
+  if (hasManualLegs && hasAutoLegs) return 'MIXED';
+  if (hasManualLegs) return 'MANUAL';
+  return 'AUTO';
+}
+
 export const useOneDayStore = create((set, get) => {
   const saved = loadSession();
 
@@ -67,7 +87,9 @@ export const useOneDayStore = create((set, get) => {
     tripName: saved?.tripName || MADURAI_RAMESWARAM_PRESET.tripName,
     stops: saved?.stops || MADURAI_RAMESWARAM_PRESET.stops,
     includeReturn: saved?.includeReturn !== undefined ? saved.includeReturn : true,
-    manualOverrides: saved?.manualOverrides || {}, // keyed by "fromId::toId" -> survives reorder accurately!
+    manualOverrides: saved?.manualOverrides || {},
+    manualTotalKmOverride: saved?.manualTotalKmOverride ?? null,
+    autoTotalKm: saved?.autoTotalKm || 0,
     legs: saved?.legs || [],
     totalKm: saved?.totalKm || 0,
     totalDurationMin: saved?.totalDurationMin || 0,
@@ -79,6 +101,8 @@ export const useOneDayStore = create((set, get) => {
     tariffMethodOverride: saved?.tariffMethodOverride || null,
     legacySubMethod: saved?.legacySubMethod ?? null,
     additionalCharges: saved?.additionalCharges || EMPTY_CHARGES,
+    nightCharge: saved?.nightCharge ?? 0,
+    discount: saved?.discount ?? 0,
     customer: saved?.customer || EMPTY_CUSTOMER,
 
     persistState: () => {
@@ -91,6 +115,8 @@ export const useOneDayStore = create((set, get) => {
           stops: s.stops,
           includeReturn: s.includeReturn,
           manualOverrides: s.manualOverrides,
+          manualTotalKmOverride: s.manualTotalKmOverride,
+          autoTotalKm: s.autoTotalKm,
           legs: s.legs,
           totalKm: s.totalKm,
           totalDurationMin: s.totalDurationMin,
@@ -100,6 +126,8 @@ export const useOneDayStore = create((set, get) => {
           tariffMethodOverride: s.tariffMethodOverride,
           legacySubMethod: s.legacySubMethod,
           additionalCharges: s.additionalCharges,
+          nightCharge: s.nightCharge,
+          discount: s.discount,
           customer: s.customer,
         })
       );
@@ -123,6 +151,35 @@ export const useOneDayStore = create((set, get) => {
 
     setAdditionalCharges: (updates) => {
       set({ additionalCharges: { ...get().additionalCharges, ...updates } });
+      get().persistState();
+    },
+
+    setNightCharge: (val) => {
+      const n = val === '' || val === null ? 0 : parseFloat(val);
+      set({ nightCharge: Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0 });
+      get().persistState();
+    },
+
+    setDiscount: (val) => {
+      const n = val === '' || val === null ? 0 : parseFloat(val);
+      set({ discount: Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0 });
+      get().persistState();
+    },
+
+    setManualTotalKmOverride: (val) => {
+      if (val === '' || val === null || val === undefined) {
+        set({ manualTotalKmOverride: null });
+        get().persistState();
+        return;
+      }
+      const parsed = parseFloat(val);
+      if (!Number.isFinite(parsed) || parsed < 0) return;
+      set({ manualTotalKmOverride: Math.round(parsed * 100) / 100 });
+      get().persistState();
+    },
+
+    clearManualTotalKmOverride: () => {
+      set({ manualTotalKmOverride: null });
       get().persistState();
     },
 
@@ -156,6 +213,8 @@ export const useOneDayStore = create((set, get) => {
         stops: freshStops,
         includeReturn: preset.includeReturn ?? true,
         manualOverrides: {},
+        manualTotalKmOverride: null,
+        autoTotalKm: 0,
         legs: [],
         totalKm: 0,
         totalDurationMin: 0,
@@ -244,6 +303,8 @@ export const useOneDayStore = create((set, get) => {
         stops: MADURAI_RAMESWARAM_PRESET.stops,
         includeReturn: true,
         manualOverrides: {},
+        manualTotalKmOverride: null,
+        autoTotalKm: 0,
         legs: [],
         totalKm: 0,
         totalDurationMin: 0,
@@ -254,6 +315,8 @@ export const useOneDayStore = create((set, get) => {
         tariffMethodOverride: null,
         legacySubMethod: null,
         additionalCharges: EMPTY_CHARGES,
+        nightCharge: 0,
+        discount: 0,
         customer: EMPTY_CUSTOMER,
       });
     },
@@ -264,6 +327,8 @@ export const useOneDayStore = create((set, get) => {
         stops: snapshot.stops || [],
         includeReturn: snapshot.includeReturn ?? true,
         manualOverrides: snapshot.manualOverrides || {},
+        manualTotalKmOverride: snapshot.manualTotalKmOverride ?? null,
+        autoTotalKm: snapshot.autoTotalKm || 0,
         legs: snapshot.legs || [],
         totalKm: snapshot.totalKm || 0,
         totalDurationMin: snapshot.totalDurationMin || 0,
@@ -273,6 +338,8 @@ export const useOneDayStore = create((set, get) => {
         tariffMethodOverride: snapshot.tariffMethodOverride || null,
         legacySubMethod: snapshot.legacySubMethod ?? null,
         additionalCharges: snapshot.additionalCharges || EMPTY_CHARGES,
+        nightCharge: snapshot.nightCharge ?? 0,
+        discount: snapshot.discount ?? 0,
         customer: snapshot.customer || EMPTY_CUSTOMER,
       });
       get().persistState();
@@ -304,14 +371,18 @@ export const useOneDayStore = create((set, get) => {
         });
         if (token !== oneDayRequestToken) return;
         if (resp.data && Array.isArray(resp.data.legs)) {
+          const autoSum = resp.data.legs
+            .filter((l) => l.success && (l.source === 'LIVE' || l.source === 'CACHED'))
+            .reduce((acc, l) => acc + (Number(l.distance_km) || 0), 0);
           set({
             legs: resp.data.legs,
+            autoTotalKm: Math.round(autoSum * 100) / 100,
             totalKm: resp.data.total_km,
             totalDurationMin: resp.data.total_duration_min,
             routeSource: resp.data.source,
             hasRoutingError: Boolean(resp.data.has_error),
             distanceError: resp.data.has_error
-              ? `${resp.data.failed_legs_count} route leg(s) could not be calculated via OSRM. Enter manual road distance or retry.`
+              ? `${resp.data.failed_legs_count} route leg(s) could not be calculated via OSRM. Enter manual leg distance or override Total Journey Distance below.`
               : null,
             isCalculatingDistance: false,
           });
@@ -403,40 +474,80 @@ export const useOneDayStore = create((set, get) => {
       if (token !== oneDayRequestToken) return;
       const overallSource = computeOverallRouteStatus(calculatedLegs);
 
+      const autoSum = calculatedLegs
+        .filter((l) => l.success && (l.source === 'LIVE' || l.source === 'CACHED'))
+        .reduce((acc, l) => acc + (Number(l.distance_km) || 0), 0);
       set({
         legs: calculatedLegs,
+        autoTotalKm: Math.round(autoSum * 100) / 100,
         totalKm: Math.round(totalKm * 100) / 100,
         totalDurationMin: Math.round(totalDurationMin * 10) / 10,
         routeSource: overallSource,
         hasRoutingError: failed > 0,
         distanceError:
           failed > 0
-            ? `${failed} route leg(s) failed to calculate from OSRM. Road distance is NOT estimated with straight-line math — please retry or enter manual road distance.`
+            ? `${failed} route leg(s) failed to calculate from OSRM. Road distance is NOT estimated with straight-line math — enter manual leg distance or override Total Journey Distance below.`
             : null,
         isCalculatingDistance: false,
       });
       get().persistState();
     },
 
+    getDistanceSummary: () => {
+      const { autoTotalKm, manualOverrides, totalKm, manualTotalKmOverride, legs } = get();
+      const hasTotalOverride =
+        manualTotalKmOverride !== null && manualTotalKmOverride !== undefined && manualTotalKmOverride !== '';
+      const finalTariffKm = hasTotalOverride ? Number(manualTotalKmOverride) : Number(totalKm) || 0;
+      return {
+        autoTotalKm: Number(autoTotalKm) || 0,
+        manualLegCount: Object.keys(manualOverrides || {}).length,
+        calculatedTotalKm: Number(totalKm) || 0,
+        manualTotalKmOverride: hasTotalOverride ? Number(manualTotalKmOverride) : null,
+        finalTariffKm,
+        distanceMode: resolveDistanceMode({ legs, manualOverrides, manualTotalKmOverride }),
+      };
+    },
+
     getCalculation: (vehicleTariff, vehicleName = '') => {
-      const { totalKm, tariffOverrides, tariffMethodOverride, legacySubMethod, additionalCharges } = get();
+      const {
+        totalKm,
+        manualTotalKmOverride,
+        includeReturn,
+        tariffOverrides,
+        tariffMethodOverride,
+        legacySubMethod,
+        additionalCharges,
+        nightCharge,
+        discount,
+      } = get();
+      const hasTotalOverride =
+        manualTotalKmOverride !== null && manualTotalKmOverride !== undefined && manualTotalKmOverride !== '';
+      const finalKm = hasTotalOverride ? Number(manualTotalKmOverride) : totalKm;
       const base = vehicleTariff || {};
       const merged = {
         tariff_method: tariffMethodOverride || tariffOverrides?.tariff_method || base.one_day_tariff_method || 'day_rent',
+        trip_type: includeReturn ? 'round_trip' : 'one_way',
         day_rent: tariffOverrides?.day_rent ?? base.day_rent ?? 0,
         included_km: tariffOverrides?.included_km ?? base.included_km ?? 250,
         extra_km_rate: tariffOverrides?.extra_km_rate ?? base.extra_km_rate ?? base.km_rate ?? 0,
         km_rate: tariffOverrides?.km_rate ?? base.km_rate ?? base.extra_km_rate ?? 0,
+        one_way_km_rate: tariffOverrides?.one_way_km_rate ?? base.one_way_km_rate ?? null,
+        round_trip_km_rate: tariffOverrides?.round_trip_km_rate ?? base.round_trip_km_rate ?? null,
         min_km_per_day: tariffOverrides?.min_km_per_day ?? base.min_km_per_day ?? base.included_km ?? 250,
         fuel_cost_per_km: tariffOverrides?.fuel_cost_per_km ?? base.fuel_cost_per_km ?? 0,
         driver_bata: tariffOverrides?.driver_bata ?? base.driver_bata ?? 0,
+        night_charge: tariffOverrides?.night_charge ?? nightCharge ?? base.night_charge ?? 0,
+        discount: tariffOverrides?.discount ?? discount ?? base.discount ?? 0,
+        custom_base_fee: tariffOverrides?.custom_base_fee ?? base.custom_base_fee ?? 0,
         min_billing_days: tariffOverrides?.min_billing_days ?? base.min_billing_days ?? 1,
         legacy_sub_method: legacySubMethod,
       };
       return {
         config: merged,
+        finalKm,
+        isTotalOverridden: hasTotalOverride,
         result: calculateTripTariff({
-          actual_km: totalKm,
+          actual_km: finalKm,
           trip_days: 1,
           ...merged,
           additional_charges: additionalCharges,
