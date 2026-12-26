@@ -1,152 +1,119 @@
 import React from 'react';
-import { Navigation, CalendarDays, Car, BookmarkCheck, Database, MapPin, Sparkles } from 'lucide-react';
-import { useSavedTripsStore } from '../../store/useSavedTripsStore';
+import {
+  LayoutDashboard,
+  Navigation,
+  CalendarDays,
+  Car,
+  SlidersHorizontal,
+  History,
+  MapPin,
+} from 'lucide-react';
+import { useSessionHistoryStore } from '../../store/useSessionHistoryStore';
+
+const NAV_ITEMS = [
+  { id: 'dashboard', label: 'Dashboard', sublabel: 'Overview & Quick Actions', icon: LayoutDashboard },
+  { id: 'oneday', label: 'One-Day Trip', sublabel: 'Stops & Day Quotation', icon: Navigation },
+  { id: 'multiday', label: 'Multi-Day Tour', sublabel: 'South India Packages', icon: CalendarDays },
+  { id: 'vehicles', label: 'Vehicles', sublabel: 'Fleet & Configurable Rates', icon: Car },
+  { id: 'tariffs', label: 'Tariff Settings', sublabel: 'Rules, Formulas & Backup', icon: SlidersHorizontal },
+  { id: 'history', label: 'Session History', sublabel: 'Current Tab Quotes', icon: History },
+];
 
 export default function Sidebar({ activeTab, setActiveTab }) {
-  const { oneDayTrips, multiDayTours } = useSavedTripsStore();
-  const totalSaved = oneDayTrips.length + multiDayTours.length;
-
-  const navItems = [
-    {
-      id: 'oneday',
-      label: 'One-Day Trip',
-      sublabel: 'Sightseeing & Day Rentals',
-      icon: Navigation,
-      badge: null,
-    },
-    {
-      id: 'multiday',
-      label: 'Multi-Day Tour',
-      sublabel: 'South India Tour Packages',
-      icon: CalendarDays,
-      badge: 'Popular',
-    },
-    {
-      id: 'vehicles',
-      label: 'Vehicle Tariffs',
-      sublabel: 'Rent, Fuel & Bata Rates',
-      icon: Car,
-      badge: null,
-    },
-    {
-      id: 'saved',
-      label: 'Saved Itineraries',
-      sublabel: 'Quotations & PDF Reports',
-      icon: BookmarkCheck,
-      badge: totalSaved > 0 ? totalSaved : null,
-    },
-    {
-      id: 'settings',
-      label: 'Backup & Database',
-      sublabel: 'JSON Import/Export & Reset',
-      icon: Database,
-      badge: null,
-    },
-  ];
+  const historyCount = useSessionHistoryStore((s) => s.entries.length);
 
   return (
-    <aside style={{
-      width: 'var(--sidebar-width)',
-      background: 'var(--bg-surface)',
-      borderRight: '1px solid var(--border-subtle)',
-      display: 'flex',
-      flexDirection: 'column',
-      flexShrink: 0,
-      padding: '20px 14px',
-    }} className="desktop-sidebar">
-      <div style={{
-        fontSize: '0.72rem',
-        textTransform: 'uppercase',
-        letterSpacing: '0.08em',
-        color: 'var(--text-muted)',
-        fontWeight: '700',
-        padding: '0 12px 12px',
-      }}>
-        Calculator Modules
+    <aside
+      className="desktop-sidebar no-print"
+      style={{
+        width: 'var(--sidebar-width)',
+        background: 'var(--bg-surface)',
+        borderRight: '1px solid var(--border-subtle)',
+        display: 'flex',
+        flexDirection: 'column',
+        flexShrink: 0,
+        padding: '18px 12px',
+      }}
+    >
+      <div
+        style={{
+          fontSize: '0.7rem',
+          textTransform: 'uppercase',
+          letterSpacing: '0.07em',
+          color: 'var(--text-muted)',
+          fontWeight: 700,
+          padding: '0 10px 10px',
+        }}
+      >
+        Workspace
       </div>
 
-      <nav style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        {navItems.map((item) => {
+      <nav aria-label="Main navigation" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
-
           return (
             <button
               key={item.id}
+              type="button"
               onClick={() => setActiveTab(item.id)}
+              aria-current={isActive ? 'page' : undefined}
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '12px',
-                padding: '12px 14px',
+                gap: '11px',
+                padding: '10px 12px',
                 borderRadius: 'var(--radius-md)',
-                background: isActive ? 'var(--bg-surface-elevated)' : 'transparent',
-                border: isActive ? '1px solid var(--border-focus)' : '1px solid transparent',
+                background: isActive ? 'var(--accent-gold-subtle)' : 'transparent',
+                border: isActive ? '1px solid var(--accent-gold-border)' : '1px solid transparent',
                 textAlign: 'left',
                 width: '100%',
-                position: 'relative',
-                transition: 'all 0.15s ease',
               }}
             >
-              <div style={{
-                color: isActive ? 'var(--accent-gold)' : 'var(--text-secondary)',
-                display: 'flex',
-                alignItems: 'center',
-              }}>
-                <Icon size={20} strokeWidth={isActive ? 2.4 : 1.8} />
-              </div>
+              <Icon
+                size={18}
+                color={isActive ? 'var(--text-gold)' : 'var(--text-secondary)'}
+                strokeWidth={isActive ? 2.4 : 1.9}
+              />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{
-                  fontSize: '0.92rem',
-                  fontWeight: isActive ? '700' : '500',
-                  color: isActive ? 'var(--text-heading)' : 'var(--text-primary)',
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.88rem',
+                    fontWeight: isActive ? 700 : 500,
+                    color: isActive ? 'var(--text-heading)' : 'var(--text-primary)',
+                  }}
+                >
                   {item.label}
                 </div>
-                <div style={{
-                  fontSize: '0.72rem',
-                  color: 'var(--text-muted)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.71rem',
+                    color: 'var(--text-muted)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
                   {item.sublabel}
                 </div>
               </div>
-              {item.badge && (
-                <span style={{
-                  fontSize: '0.68rem',
-                  fontWeight: '700',
-                  padding: '2px 7px',
-                  borderRadius: 'var(--radius-full)',
-                  background: isActive ? 'var(--accent-gold)' : 'var(--bg-surface-hover)',
-                  color: isActive ? '#000' : 'var(--text-muted)',
-                }}>
-                  {item.badge}
-                </span>
+              {item.id === 'history' && historyCount > 0 && (
+                <span className="badge badge-gold">{historyCount}</span>
               )}
             </button>
           );
         })}
       </nav>
 
-      {/* South India Region Badge */}
-      <div style={{
-        marginTop: 'auto',
-        padding: '14px',
-        borderRadius: 'var(--radius-md)',
-        background: 'rgba(245, 158, 11, 0.05)',
-        border: '1px solid rgba(245, 158, 11, 0.15)',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-          <MapPin size={16} color="var(--accent-gold)" />
-          <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--text-gold)' }}>
-            South India Specialist
-          </span>
+      <div
+        className="card-inset"
+        style={{ marginTop: 'auto', fontSize: '0.73rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', fontWeight: 700, color: 'var(--text-gold)' }}>
+          <MapPin size={14} />
+          <span>Service Coverage</span>
         </div>
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-          Tamil Nadu • Kerala • Karnataka • Andhra • Telangana • Puducherry
-        </div>
+        Tamil Nadu, Kerala, Karnataka, Andhra Pradesh, Telangana &amp; Puducherry
       </div>
     </aside>
   );

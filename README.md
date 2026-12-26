@@ -1,291 +1,207 @@
-# 🚗 Rithish Tours & Travels — Vehicle Distance & Tour Tariff Calculator
+# Rithish Tours & Travels — Vehicle Distance & Tour Tariff Calculator (v3.0)
 
-A private, enterprise-grade full-stack vehicle road distance calculator and South India tour itinerary planner built specifically for **Rithish Tours & Travels**.
+Independent, responsive full-stack calculator for **Rithish Tours & Travels** with a **React + Vite** frontend and a **stateless Python FastAPI** backend (no permanent database required).
 
----
-
-## 🔒 Strict Website Protection Rule
-- **Existing business website [https://rithishtoursandtravels.in/](https://rithishtoursandtravels.in/) is completely untouched.**
-- No modifications to its cPanel, Apache, `.htaccess`, DNS, HTML, CSS, JavaScript, or hosting server.
-- This application runs independently on its own free serverless frontend, containerized backend, and isolated cloud database.
+> **Website Protection Rule:** The public business website `rithishtoursandtravels.in` is completely untouched and runs separately.
 
 ---
 
-## 🌟 Key Architecture & Features
+## Architecture Overview
 
-### 1. Two Independent Calculators
-- **One-Day Trip Calculator**:
-  - Starting location, multiple sightseeing destinations, and optional return journey.
-  - Computes exact road distance across each leg dynamically.
-  - Recalculates immediately upon adding, removing, or reordering stops.
-- **Multi-Day Tour Package Calculator**:
-  - Multi-day tours across Tamil Nadu, Kerala, Karnataka, Andhra Pradesh, Telangana, and Puducherry.
-  - Multiple destinations per day with overnight halt selection.
-  - Independent per-day road distance calculation and per-day rental method selection.
-  - Day-wise breakdown table and grand tour totals.
-
-### 2. Tariff Calculation Rules & Pricing Methods
-Each vehicle has configurable tariff attributes:
-1. **Day Rent (₹)**
-2. **Fuel Cost per KM (₹)**
-3. **Included KM Limit per Day** (e.g. 200, 250, 300, 350, 400 km — never hardcoded)
-4. **KM Rate for Method 2 (₹)**
-5. **Driver Bata (₹)**
-
-#### Two Calculation Methods:
-- **Method 1 (Within Included Limit):**
-  $$\text{Daily Cost} = \text{Day Rent} + (\text{Actual KM} \times \text{Fuel Rate}) + \text{Driver Bata}$$
-- **Method 2 (Exceeding Included Limit):**
-  $$\text{Daily Cost} = (\text{Entire Actual KM} \times \text{KM Rate}) + \text{Driver Bata}$$
-  *(Applied to the entire day's distance; day rent and fuel cost are not added in Method 2).*
-- **Manual Method Override**: Ability to switch between Method 1 and Method 2 at any time.
-
-### 3. Road Distance Engine
-- OpenStreetMap routing data via **OSRM driving route API**.
-- Nominatim geocoding prioritized for South India cities and tourist spots.
-- Persistent **RouteCache** in the database to store calculated distances and eliminate redundant API calls.
-- Clear status badges:
-  - 🟢 **LIVE**: Calculated live from OSRM road routing engine.
-  - 🟡 **CACHED**: Retrieved instantly from the route cache database.
-  - 🔵 **MANUAL**: Manually entered or adjusted distance.
-- Direct client fallback if backend is waking up from sleep.
-
-### 4. Vehicle Fleet Management
-- Unlimited vehicles: Swift Dzire, Toyota Etios, Maruti Ertiga, Toyota Innova, Innova Crysta, Tempo Traveller (12 & 17-seater), Force Urbania, and custom additions.
-- Dedicated tariff configuration for each vehicle.
-- Soft-delete (disable/enable) and delete operations.
-
-### 5. Export, Save & Backup
-- Save one-day and multi-day tours with persistent storage in the database and browser `localStorage`.
-- Professional downloadable **PDF quotation & itinerary report** generated via ReportLab.
-- One-click copy-ready **WhatsApp quotation text** with emojis and bold formatting.
-- **Export Backup** and **Import Backup** via JSON files.
-- **Clear All Data** option with confirmation modal.
-
-### 6. Dynamic Light & Dark Theme
-- One-click toggle between **Dark Mode** (luxury night slate) and **Light Mode** (clean daylight theme).
-- State persisted in `localStorage` (`rtt_theme`) with instant zero-flicker restoration.
-- Accessible directly from the top navigation bar and the staff login screen.
-
-### 7. Zero-Cost Production Stack (₹0 / Month)
-- **Frontend**: Vercel Free Tier (SSL, global CDN, 100 GB/month bandwidth).
-- **Backend**: Render Free Web Service (Django 5 REST API + Gunicorn + WhiteNoise).
-- **Database**: Aiven MySQL 8 Free Plan (1 GB persistent storage, automated backups, SSL encryption).
+- **Frontend:** React 19, Vite 8, JavaScript, Zustand, custom CSS-variable Light/Dark design system + print stylesheet, `jspdf` client-side PDF fallback.
+- **Backend:** Python FastAPI + Pydantic v2 + `httpx` + ReportLab PDF generator + bounded in-memory TTL cache + per-IP rate limiter + upstream host throttler.
+- **Routing & Geocoding (Replaceable Provider Layer):**
+  - Road driving distances via **OSRM** (`router.project-osrm.org` — configurable via `OSRM_BASE_URL` for self-hosted instances). **Never substitutes straight-line distance as road distance.**
+  - Instant autocomplete via curated **South India Destinations Catalog** (Tamil Nadu, Kerala, Karnataka, Andhra Pradesh, Telangana, Puducherry — 0 external requests while typing).
+  - Explicit **Search OSM** button / Enter triggers cached, throttled (`>= 1.1s` interval) **Nominatim** lookup respecting OpenStreetMap's usage policy forbidding search-as-you-type autocomplete.
+- **Database:** **None required.**
 
 ---
 
-## 💻 Local Development Guide (Windows 11 / PowerShell)
+## Data Persistence — What Stays vs What Disappears
 
-### Prerequisites
-- Node.js 18+ (tested with v20 / v22)
-- Python 3.10, 3.11, or 3.12
-- Git for Windows
-
----
-
-### Step A: Local Django Backend Setup
-
-1. Open PowerShell and navigate to the project directory:
-   ```powershell
-   cd C:\Users\Rithish.M\Downloads\RTTTarrif
-   ```
-
-2. Activate the virtual environment:
-   ```powershell
-   .\backend\venv\Scripts\Activate.ps1
-   ```
-   *(If script execution is disabled, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first).*
-
-3. Run Django system checks and migrations:
-   ```powershell
-   .\backend\venv\Scripts\python.exe backend\manage.py check
-   .\backend\venv\Scripts\python.exe backend\manage.py migrate
-   ```
-
-4. Start the Django development server:
-   ```powershell
-   .\backend\venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000
-   ```
-   API Health Check: [http://127.0.0.1:8000/api/health/](http://127.0.0.1:8000/api/health/)
+| Storage Layer | Data Stored | When It Clears |
+| :--- | :--- | :--- |
+| **`sessionStorage`** | Active One-Day trip draft, active Multi-Day tour draft, Session History entries, active tab | Survives page switches & refreshes; **automatically disappears when the browser tab/window is closed** (or via *Clear Current Session*). |
+| **`localStorage`** | Configured vehicle fleet tariffs, company quotation letterhead & terms, Light/Dark theme | Persists in this browser until manually reset or browser site data is cleared. Export/Import JSON backups anytime. |
+| **Backend Memory Cache** | Cached OSRM legs & Nominatim search results (bounded LRU + TTL) | **Clears when the backend process restarts or spins down.** |
 
 ---
 
-### Step B: Local React Frontend Setup
+## Key Features
 
-1. Open a second PowerShell window and navigate to the project root:
-   ```powershell
-   cd C:\Users\Rithish.M\Downloads\RTTTarrif
-   ```
-
-2. Install dependencies (if not already installed):
-   ```powershell
-   npm install
-   ```
-
-3. Start the Vite development server:
-   ```powershell
-   npm run dev
-   ```
-
-4. Open the application in your browser:
-   [http://127.0.0.1:5173/](http://127.0.0.1:5173/)
-
-5. **Staff Credentials for Local Testing:**
-   - **Username:** `admin`
-   - **Password:** `rttadmin2026`
+1. **Dashboard Overview:** Active fleet KPIs, current one-day/multi-day draft totals, backend API health badge + latency, fleet tariff snapshot, and persistence summary.
+2. **One-Day Trip Calculator:** Starting location, multiple sightseeing stops, final destination, add/remove/reorder stops, return-to-start toggle, route sequence pills, leg-by-leg road distances, manual distance overrides (keyed by leg pair so reordering never corrupts overrides), inline validation, customer details, additional charges (toll/parking/permit/other), and built-in `Madurai → Rameswaram → Dhanushkodi → Pamban Bridge` preset.
+3. **Multi-Day Tour Package Calculator:** Unlimited travel days across TN, KL, KA, AP, TS, and PY; add/remove/copy days; overnight halt & 1-click sync to next day's start; per-day stop reordering and tariff overrides; complete itinerary view; package minimum billing days & additional charges; day-wise summary and grand total.
+4. **Vehicle Management:** Pre-seeded with Swift Dzire, Toyota Etios, Maruti Ertiga, Toyota Innova, Innova Crysta, Tempo Traveller (12- & 17-seater), and Force Urbania. Add, full edit (name, category, seats, base rent, included KM, extra KM rate, per-KM rate, min KM/day, fuel cost/km, driver bata, min billing days, default 1-day method, default multi-day method), enable/disable, delete, and reset to defaults (with accessible confirmation modals).
+5. **Centralized Tariff Engine:**
+   - **Day-Rent Method:** `(Chargeable Days × Day Rent) + (max(0, Total KM − Included KM) × Extra KM Rate) + (Chargeable Days × Driver Bata) + Additional Charges` *(never double-charges included KM)*
+   - **Per-Kilometre Method:** `(max(Total KM, Min KM × Chargeable Days) × Per-KM Rate) + (Chargeable Days × Driver Bata) + Additional Charges`
+   - **Legacy RTT Fuel/KM Method (preserved):** Method 1 (`<= Included KM`): `Day Rent + (KM × Fuel/KM) + Bata`; Method 2 (`> Included KM`): `(Entire KM × KM Rate) + Bata` with optional M1/M2 manual override.
+6. **Quotations & Exports:** Printable quotation (`@media print`), downloadable PDF (FastAPI ReportLab with safe XML escaping + ASCII `Rs.` formatting, plus `jsPDF` client-side fallback when offline/sleeping), Copy WhatsApp formatted message, and direct Open WhatsApp (`wa.me`).
+7. **Session History & Tariff Settings:** Reopen/compare/export quotes from the current session, customize company letterhead & terms, review exact formulas, and export/import JSON fleet configuration backups.
 
 ---
 
-## 🚀 Step-by-Step Production Deployment Guide (₹0 / Month)
+## Project Structure
 
----
-
-### Step C: GitHub Repository Upload
-
-1. Initialize git and commit files:
-   ```powershell
-   cd C:\Users\Rithish.M\Downloads\RTTTarrif
-   git init
-   git add .
-   git commit -m "feat: complete deployment preparation for RTT Tariff Calculator"
-   ```
-
-2. Create a new **Private** repository on GitHub named `rtt-tariff-calculator` (or your preferred name).
-
-3. Link the remote and push your code:
-   ```powershell
-   git branch -M main
-   git remote add origin https://github.com/YOUR_GITHUB_USERNAME/rtt-tariff-calculator.git
-   git push -u origin main
-   ```
-
----
-
-### Step D: Aiven MySQL 8 Free Tier Setup
-
-1. Go to [https://aiven.io/](https://aiven.io/) and create a free account (no credit card required).
-2. Click **Create Service**:
-   - **Service:** MySQL 8
-   - **Cloud Provider & Region:** AWS or Google Cloud (choose `ap-south-1` / Mumbai or closest free tier region)
-   - **Plan:** Free Plan (1 GB storage, 1 CPU)
-   - **Service Name:** `rtt-mysql-db`
-3. Click **Create Service**.
-4. Once active, locate the **Service URI** in your Aiven overview:
-   - Format: `mysql://avnadmin:YOUR_PASSWORD@YOUR_HOST:28761/defaultdb?ssl-mode=REQUIRED`
-5. Keep this URI handy for Step E.
-
----
-
-### Step E: Render Free Web Service Deployment (Backend)
-
-1. Go to [https://render.com/](https://render.com/) and sign up or log in.
-2. Click **New +** → **Web Service**.
-3. Connect your GitHub account and select your repository: `rtt-tariff-calculator`.
-4. Configure the service settings:
-   - **Name:** `rtt-tariff-api`
-   - **Region:** Singapore or Frankfurt (Free tier)
-   - **Root Directory:** `backend`
-   - **Runtime:** `Python 3`
-   - **Build Command:** `./build.sh`
-   - **Start Command:** `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 --log-file -`
-   - **Plan:** `Free`
-5. Click **Advanced** → **Add Environment Variable**:
-   | Key | Value | Description |
-   | :--- | :--- | :--- |
-   | `DEBUG` | `False` | Enforces production mode and security guards |
-   | `SECRET_KEY` | *(Click "Generate" in Render)* | Unique 50+ character random secret |
-   | `ALLOWED_HOSTS` | `.onrender.com,localhost,127.0.0.1` | Allows Render subdomains |
-   | `DATABASE_URL` | `mysql://avnadmin:pass@host:port/defaultdb?ssl-mode=REQUIRED` | From Aiven Service URI (or leave empty for SQLite) |
-   | `CORS_ALLOWED_ORIGINS` | `https://your-frontend.vercel.app` | Updated in Step F with your Vercel URL |
-   | `CSRF_TRUSTED_ORIGINS` | `https://your-frontend.vercel.app` | Updated in Step F with your Vercel URL |
-   | `DJANGO_SUPERUSER_USERNAME` | `admin` | Initial staff admin username |
-   | `DJANGO_SUPERUSER_PASSWORD` | `YourSecurePassword2026!` | Initial staff admin password |
-   | `DJANGO_SUPERUSER_EMAIL` | `staff@rithishtoursandtravels.in` | Admin email |
-6. Click **Create Web Service**.
-7. Render will execute `./build.sh` (installs dependencies, collects static assets via WhiteNoise, runs database migrations on Aiven MySQL, and provisions the initial superuser).
-8. Verify your live health endpoint:
-   `https://rtt-tariff-api.onrender.com/api/health/`
-
----
-
-### Step F: Vercel Free Frontend Deployment
-
-1. Go to [https://vercel.com/](https://vercel.com/) and sign in with GitHub.
-2. Click **Add New...** → **Project**.
-3. Import your `rtt-tariff-calculator` repository.
-4. Configure project settings:
-   - **Framework Preset:** Vite
-   - **Root Directory:** `./` (Leave as root)
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-   - **Install Command:** `npm install`
-5. In **Environment Variables**, add:
-   | Key | Value |
-   | :--- | :--- |
-   | `VITE_API_BASE_URL` | `https://rtt-tariff-api.onrender.com/api` |
-6. Click **Deploy**.
-7. Once deployed, copy your live Vercel production URL (e.g. `https://rtt-tariff-calculator.vercel.app`).
-8. Return to Render Dashboard → Environment Variables:
-   - Update `CORS_ALLOWED_ORIGINS` to include your Vercel URL: `https://rtt-tariff-calculator.vercel.app`
-   - Update `CSRF_TRUSTED_ORIGINS` to include: `https://rtt-tariff-calculator.vercel.app`
-   - Render will automatically trigger a zero-downtime redeploy.
-
----
-
-### Step G: Prevent Render Free Tier Sleeping (Zero-Cost Keep-Alive)
-Render free web services spin down after 15 minutes of inactivity. To keep your API hot and responsive at ₹0 cost:
-1. Go to [https://uptimerobot.com/](https://uptimerobot.com/) and create a free account.
-2. Click **Add New Monitor**:
-   - **Monitor Type:** HTTP(s)
-   - **Friendly Name:** `RTT Tariff API Keep-Alive`
-   - **URL (or IP):** `https://rtt-tariff-api.onrender.com/api/health/`
-   - **Monitoring Interval:** Every 10 minutes
-3. Save the monitor. Your Django backend will remain awake 24/7 with instant sub-second response times!
-
----
-
-## 🧪 Automated Testing & Verification
-
-### Run Django System Check:
-```powershell
-cd C:\Users\Rithish.M\Downloads\RTTTarrif
-.\backend\venv\Scripts\python.exe backend\manage.py check
+```text
+RTTTarrif/
+├── backend/
+│   ├── app/
+│   │   ├── main.py                  # FastAPI factory, CORS, security headers, rate limiter
+│   │   ├── config.py                # Environment configuration
+│   │   ├── schemas.py               # Pydantic v2 validation & sanitization models
+│   │   ├── core/
+│   │   │   ├── tariff_engine.py     # Pure Decimal tariff engine (Day-Rent, Per-KM, Legacy RTT)
+│   │   │   └── destinations.py      # Curated South India catalog (6 states/UTs)
+│   │   ├── services/
+│   │   │   ├── routing/
+│   │   │   │   ├── base.py          # Abstract provider interfaces
+│   │   │   │   ├── cache.py         # Bounded thread-safe TTL cache
+│   │   │   │   ├── throttle.py      # Async minimum-interval host throttler
+│   │   │   │   ├── osrm_provider.py # Strict road-distance OSRM provider
+│   │   │   │   ├── nominatim_provider.py # Policy-compliant explicit-search Nominatim provider
+│   │   │   │   └── service.py       # Replaceable RoutingService facade
+│   │   │   ├── vehicles_catalog.py  # Starter read-only 8-vehicle catalog
+│   │   │   └── exports.py           # Safe ReportLab PDF & WhatsApp formatters
+│   │   └── routers/
+│   │       ├── health.py            # GET /api/health
+│   │       ├── vehicles.py          # GET /api/vehicles/defaults
+│   │       ├── routing.py           # GET /api/routing/geocode, POST /leg, /multi
+│   │       ├── calculator.py        # POST /api/calculator/oneday, /multiday
+│   │       └── exports.py           # POST /api/exports/pdf, /whatsapp
+│   ├── tests/
+│   │   ├── test_tariff_engine.py    # 14 unit tests
+│   │   └── test_api.py              # 8 FastAPI integration tests
+│   ├── requirements.txt
+│   └── .env.example
+├── src/
+│   ├── api/client.js                # Axios API client, health check & throttled OSRM fallback
+│   ├── data/destinations.js         # Client South India catalog & quick hubs
+│   ├── store/
+│   │   ├── pricingEngine.js         # JS mirror of centralized tariff engine
+│   │   ├── pricingEngine.test.js    # 6 Node test runner unit tests
+│   │   ├── useVehicleStore.js       # Editable fleet config (localStorage)
+│   │   ├── useSettingsStore.js      # Company letterhead & terms (localStorage)
+│   │   ├── useSessionHistoryStore.js# Session quote history (sessionStorage)
+│   │   ├── useOneDayStore.js        # One-day calculator state (sessionStorage)
+│   │   ├── useMultiDayStore.js      # Multi-day tour state (sessionStorage)
+│   │   └── useThemeStore.js         # Light / Dark theme toggle
+│   ├── utils/exports.js             # Backend + jsPDF fallback PDF & WhatsApp helpers
+│   ├── components/
+│   │   ├── layout/                  # Header, Sidebar, MobileNav
+│   │   ├── dashboard/               # DashboardOverview
+│   │   ├── oneday/                  # OneDayCalculator
+│   │   ├── multiday/                # MultiDayCalculator
+│   │   ├── vehicles/                # VehicleManager
+│   │   ├── settings/                # TariffSettingsView
+│   │   ├── history/                 # SessionHistoryView
+│   │   └── shared/                  # LocationInput, TariffPanel, CustomerInfoCard, ConfirmModal, Badges, PrintHeader, ErrorBoundary
+│   ├── App.jsx
+│   ├── main.jsx
+│   └── index.css                    # Light/Dark design tokens & @media print rules
+├── .env.example
+├── package.json
+├── vite.config.js
+├── vercel.json
+└── render.yaml
 ```
-*Result: `System check identified no issues (0 silenced).`*
 
-### Run Calculator Unit Tests:
+---
+
+## Local Setup & Commands (Windows PowerShell)
+
+### 1. Backend (FastAPI)
+
 ```powershell
-cd C:\Users\Rithish.M\Downloads\RTTTarrif
-.\backend\venv\Scripts\python.exe backend\manage.py test calculator
+# Create venv (if not already present)
+python -m venv backend\venv
+
+# Install dependencies
+.\backend\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+
+# Optional local env file
+Copy-Item backend\.env.example backend\.env
+
+# Run backend server
+Push-Location backend
+.\venv\Scripts\uvicorn.exe app.main:app --reload --host 127.0.0.1 --port 8000
+Pop-Location
 ```
-*Result: `Ran 6 tests in 0.002s — OK`*
-- Tests Method 1 calculation within included KM limit.
-- Tests Method 2 calculation exceeding included KM limit.
-- Tests exact boundary condition ($km = limit$).
-- Tests customizable included KM limits ($200, 250, 400\text{ km}$).
-- Tests manual calculation method overrides.
-- Tests multi-day tours with independent per-day methods and totals.
 
-### Run Frontend Production Build:
+- Health check: `http://127.0.0.1:8000/api/health`
+- Interactive OpenAPI docs (disabled in production): `http://127.0.0.1:8000/docs`
+
+### 2. Frontend (React + Vite)
+
 ```powershell
-cd C:\Users\Rithish.M\Downloads\RTTTarrif
+npm install
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+- Open `http://localhost:5173`
+
+---
+
+## Automated Testing & Production Build
+
+```powershell
+# Backend unit, routing, geocoding, parity & API integration tests (pytest)
+Push-Location backend
+.\venv\Scripts\pytest.exe -v
+Pop-Location
+
+# Frontend pricing parity, location search, validator & itinerary tests
+npm test
+
+# Lint & production build
+npm run lint
 npm run build
 ```
-*Result: Zero errors, clean build to `dist/`.*
 
 ---
 
-## 🛠️ Troubleshooting Common Deployment Issues
+## Free-Tier Deployment Guide & Honest Limitations
 
-| Issue | Cause | Solution |
-| :--- | :--- | :--- |
-| **CORS error on browser console** | `CORS_ALLOWED_ORIGINS` on Render does not match your Vercel domain. | Add `https://your-domain.vercel.app` (without trailing slash) to `CORS_ALLOWED_ORIGINS` on Render. |
-| **API request timeout on first load** | Render free instance was asleep (cold boot takes ~30-45 seconds). | Add a free UptimeRobot monitor pinging `/api/health/` every 10 minutes. The frontend also has a built-in direct OSRM fallback for road distance. |
-| **Aiven MySQL SSL connection error** | Missing SSL CA certificate path or incompatible mode. | Ensure `?ssl-mode=REQUIRED` is on `DATABASE_URL` or `DB_SSL_CA` points to `/etc/ssl/certs/ca-certificates.crt`. |
-| **Vercel 404 on page refresh** | SPA routing rewrite missing. | Verified: `vercel.json` already contains `{ "source": "/(.*)", "destination": "/index.html" }`. |
-| **Static files 404 in Django Admin** | WhiteNoise not enabled or static files uncollected. | Verified: `build.sh` runs `collectstatic --no-input` and WhiteNoise is positioned right below security middleware. |
+### Step 1: Deploy FastAPI Backend on Render (Free Web Service)
+1. Push repository to GitHub (`.env` and `venv/` are gitignored).
+2. In Render, choose **New + → Blueprint** (uses `render.yaml`) or create a **Web Service** with:
+   - Root Directory: `backend`
+   - Build Command: `pip install -r requirements.txt`
+   - Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - Health Check Path: `/api/health`
+   - Set `APP_ENV=production` and `CORS_ALLOWED_ORIGINS=https://your-frontend-url` (no trailing slash).
+
+### Step 2: Deploy React Frontend on Cloudflare Pages or Vercel
+- **Cloudflare Pages (Recommended for commercial/business use):**
+  - Free tier allows commercial use, unlimited static bandwidth, 500 builds/month.
+  - Build command: `npm run build` | Output directory: `dist`
+  - Environment variable: `VITE_API_BASE_URL=https://your-render-service.onrender.com/api`
+- **Vercel (Included `vercel.json`):**
+  - Hobby tier offers 100 GB/month transfer and 1M CDN requests, **but Vercel's Terms of Service restrict Hobby to personal/non-commercial use** (commercial business apps require Vercel Pro or Cloudflare Pages Free).
+  - Build command: `npm run build` | Output directory: `dist`
+  - Environment variable: `VITE_API_BASE_URL=https://your-render-service.onrender.com/api`
+
+### Important Free-Tier & Public API Limitations (No Guarantees)
+- **Render Free sleeping & cold starts:** Free web services spin down after **15 minutes of inactivity**. Cold starts typically take **30–60 seconds**. Free workspaces get **750 instance hours/month** (if exhausted, services suspend until next month).
+- **Render ephemeral filesystem:** Local disk changes are wiped on restart/redeploy (not an issue here because this API is stateless).
+- **Render resources:** ~0.1 CPU / 512 MB RAM cap.
+- **Public OSRM demo server (`router.project-osrm.org`):** Intended for testing/demo (~1 req/sec, no SLA). For heavy production traffic, self-host OSRM via Docker or plug a commercial provider into `backend/app/services/routing/`.
+- **Public Nominatim (`nominatim.openstreetmap.org`):** Strictly forbids search-as-you-type autocomplete and limits apps to 1 req/sec with an identifying `User-Agent`. This app complies by using the local South India catalog while typing and calling Nominatim only on explicit **Search OSM** clicks with caching and throttling.
+- **No uninterrupted hosting promise:** Free tiers can change limits or pause services at any time; client-side tariff calculation, local destination catalog, and `jsPDF` fallback keep core quoting usable even during backend cold starts or outages.
 
 ---
 
-## 📄 License
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+## How to Configure Vehicle Tariffs
+
+1. Open the **Vehicles** tab.
+2. Click **Add Vehicle** or **Edit Vehicle** on any of the 8 pre-configured vehicles.
+3. Configure:
+   - **Base Day Rent (₹)**, **Included KM / Day**, **Extra KM Rate (₹)** *(Day-Rent method)*
+   - **Per-KM Rate (₹)**, **Min KM / Day** *(Per-KM method)*
+   - **Fuel / KM (₹)** *(Legacy RTT method)*
+   - **Driver Bata / Day (₹)** and **Min Billing Days**
+   - **Default One-Day Method** and **Default Multi-Day Method**
+4. Click **Tariff Settings → Export JSON Config** to save a backup of your rates and quotation letterhead.

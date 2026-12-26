@@ -1,38 +1,51 @@
 import React from 'react';
-import { Wifi, Database, Edit3, AlertCircle } from 'lucide-react';
+import { Wifi, Database, Edit3, AlertCircle, Layers, AlertTriangle } from 'lucide-react';
 
-export default function DistanceBadge({ source, distanceKm, durationMin, error }) {
+export default function DistanceBadge({ source, error }) {
   if (source === 'MANUAL') {
     return (
-      <span className="badge badge-manual" title="Manually entered/adjusted distance">
-        <Edit3 size={12} />
-        <span>MANUAL</span>
+      <span className="badge badge-manual" title="Manually entered road distance">
+        <Edit3 size={11} />
+        <span>Manual</span>
       </span>
     );
   }
-
   if (source === 'CACHED') {
     return (
-      <span className="badge badge-cached" title="Fast local cached road route from database">
-        <Database size={12} />
-        <span>CACHED</span>
+      <span className="badge badge-cached" title="Retrieved from route cache">
+        <Database size={11} />
+        <span>Cached</span>
       </span>
     );
   }
-
   if (source === 'LIVE') {
     return (
-      <span className="badge badge-live" title="Real-time road route from OSRM / OpenStreetMap">
-        <Wifi size={12} />
-        <span>LIVE</span>
+      <span className="badge badge-live" title="Calculated live from OSRM road routing">
+        <Wifi size={11} />
+        <span>Live</span>
       </span>
     );
   }
-
+  if (source === 'MIXED') {
+    return (
+      <span className="badge badge-purple" title="Combination of live, cached, and/or manual route legs">
+        <Layers size={11} />
+        <span>Mixed</span>
+      </span>
+    );
+  }
+  if (source === 'PARTIAL') {
+    return (
+      <span className="badge badge-gold" title="Some route legs are unavailable — enter manual KM for failed legs">
+        <AlertTriangle size={11} />
+        <span>Partial</span>
+      </span>
+    );
+  }
   return (
-    <span className="badge" style={{ background: 'var(--accent-rose-subtle)', color: '#fda4af', border: '1px solid rgba(244, 63, 94, 0.3)' }} title={error || 'Route distance unavailable'}>
-      <AlertCircle size={12} />
-      <span>UNAVAILABLE</span>
+    <span className="badge badge-error" title={error || 'Route distance unavailable'}>
+      <AlertCircle size={11} />
+      <span>Unavailable</span>
     </span>
   );
 }

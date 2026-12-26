@@ -1,289 +1,322 @@
 import { create } from 'zustand';
 import apiClient from '../api/client';
+import { safeGetItem, safeSetItem } from '../utils/storage';
 
-const INITIAL_VEHICLES = [
+const STORAGE_KEY = 'rtt_vehicles_v2';
+
+export const DEFAULT_VEHICLES = [
   {
-    id: 1,
+    id: 'swift-dzire',
     name: 'Swift Dzire',
     vehicle_type: 'Sedan',
     seating_capacity: 4,
     is_active: true,
     tariff: {
       day_rent: 2200,
-      fuel_cost_per_km: 11,
       included_km: 250,
+      extra_km_rate: 13,
       km_rate: 13,
+      min_km_per_day: 250,
+      fuel_cost_per_km: 11,
       driver_bata: 400,
-      notes: 'Comfortable 4-passenger AC sedan'
-    }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Comfortable 4-passenger AC sedan for family & temple trips',
+    },
   },
   {
-    id: 2,
+    id: 'toyota-etios',
     name: 'Toyota Etios',
     vehicle_type: 'Sedan',
     seating_capacity: 4,
     is_active: true,
     tariff: {
       day_rent: 2400,
-      fuel_cost_per_km: 12,
       included_km: 250,
+      extra_km_rate: 14,
       km_rate: 14,
+      min_km_per_day: 250,
+      fuel_cost_per_km: 12,
       driver_bata: 400,
-      notes: 'Spacious boot space for luggage'
-    }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Spacious sedan with generous boot space for luggage',
+    },
   },
   {
-    id: 3,
+    id: 'maruti-ertiga',
     name: 'Maruti Ertiga',
-    vehicle_type: 'SUV',
+    vehicle_type: 'SUV / MUV',
     seating_capacity: 6,
     is_active: true,
     tariff: {
       day_rent: 3000,
-      fuel_cost_per_km: 14,
       included_km: 250,
+      extra_km_rate: 16,
       km_rate: 16,
+      min_km_per_day: 250,
+      fuel_cost_per_km: 14,
       driver_bata: 500,
-      notes: 'Best for 5-6 family members'
-    }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Ideal for 5–6 family members with moderate luggage',
+    },
   },
   {
-    id: 4,
+    id: 'toyota-innova',
     name: 'Toyota Innova',
     vehicle_type: 'SUV',
     seating_capacity: 7,
     is_active: true,
     tariff: {
       day_rent: 3800,
-      fuel_cost_per_km: 16,
       included_km: 300,
+      extra_km_rate: 19,
       km_rate: 19,
+      min_km_per_day: 300,
+      fuel_cost_per_km: 16,
       driver_bata: 500,
-      notes: 'Reliable long-distance touring vehicle'
-    }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Reliable long-distance South India touring vehicle',
+    },
   },
   {
-    id: 5,
-    name: 'Toyota Innova Crysta',
+    id: 'innova-crysta',
+    name: 'Innova Crysta',
     vehicle_type: 'Luxury SUV',
     seating_capacity: 7,
     is_active: true,
     tariff: {
       day_rent: 4500,
-      fuel_cost_per_km: 18,
       included_km: 300,
+      extra_km_rate: 22,
       km_rate: 22,
+      min_km_per_day: 300,
+      fuel_cost_per_km: 18,
       driver_bata: 600,
-      notes: 'Premium luxury captain seats'
-    }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Premium captain-seat SUV for executives & family tours',
+    },
   },
   {
-    id: 6,
-    name: 'Tempo Traveller 12-seater',
+    id: 'tempo-traveller-12',
+    name: 'Tempo Traveller (12-Seater)',
     vehicle_type: 'Van',
     seating_capacity: 12,
     is_active: true,
     tariff: {
       day_rent: 5500,
-      fuel_cost_per_km: 22,
       included_km: 300,
+      extra_km_rate: 26,
       km_rate: 26,
+      min_km_per_day: 300,
+      fuel_cost_per_km: 22,
       driver_bata: 700,
-      notes: 'Group touring & pilgrimage trips'
-    }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Push-back AC van for group tours & pilgrimages',
+    },
   },
   {
-    id: 7,
-    name: 'Tempo Traveller 17-seater',
+    id: 'tempo-traveller-17',
+    name: 'Tempo Traveller (17-Seater)',
     vehicle_type: 'Minibus',
     seating_capacity: 17,
     is_active: true,
     tariff: {
       day_rent: 6500,
-      fuel_cost_per_km: 25,
       included_km: 300,
+      extra_km_rate: 30,
       km_rate: 30,
+      min_km_per_day: 300,
+      fuel_cost_per_km: 25,
       driver_bata: 800,
-      notes: 'Large group package vehicle'
-    }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Spacious group touring package vehicle',
+    },
   },
   {
-    id: 8,
+    id: 'force-urbania',
     name: 'Force Urbania',
-    vehicle_type: 'Luxury Minibus',
+    vehicle_type: 'Luxury Van',
     seating_capacity: 12,
     is_active: true,
     tariff: {
       day_rent: 7500,
-      fuel_cost_per_km: 28,
       included_km: 300,
+      extra_km_rate: 34,
       km_rate: 34,
+      min_km_per_day: 300,
+      fuel_cost_per_km: 28,
       driver_bata: 900,
-      notes: 'Ultra luxury panoramic touring van'
-    }
-  }
+      min_billing_days: 1,
+      one_day_tariff_method: 'day_rent',
+      multi_day_tariff_method: 'per_km',
+      notes: 'Ultra-luxury panoramic touring van',
+    },
+  },
 ];
 
-function loadLocalVehicles() {
+function normalizeVehicle(v) {
+  const t = v.tariff || {};
+  const extraRate = Number(t.extra_km_rate ?? t.km_rate ?? 0) || 0;
+  return {
+    id: String(v.id || `veh-${Date.now()}`),
+    name: String(v.name || 'Unnamed Vehicle').trim(),
+    vehicle_type: String(v.vehicle_type || 'Sedan').trim(),
+    seating_capacity: Math.max(1, parseInt(v.seating_capacity, 10) || 4),
+    is_active: v.is_active !== false,
+    tariff: {
+      day_rent: Math.max(0, Number(t.day_rent ?? v.day_rent ?? 0) || 0),
+      included_km: Math.max(0, Number(t.included_km ?? v.included_km ?? 250) || 250),
+      extra_km_rate: Math.max(0, Number(extraRate || v.extra_km_rate || 0) || 0),
+      km_rate: Math.max(0, Number(t.km_rate ?? extraRate ?? v.km_rate ?? 0) || 0),
+      min_km_per_day: Math.max(0, Number(t.min_km_per_day ?? t.included_km ?? 250) || 250),
+      fuel_cost_per_km: Math.max(0, Number(t.fuel_cost_per_km ?? v.fuel_cost_per_km ?? 0) || 0),
+      driver_bata: Math.max(0, Number(t.driver_bata ?? v.driver_bata ?? 0) || 0),
+      min_billing_days: Math.max(1, parseInt(t.min_billing_days ?? v.min_billing_days ?? 1, 10) || 1),
+      one_day_tariff_method: ['day_rent', 'per_km', 'legacy_fuel'].includes(t.one_day_tariff_method)
+        ? t.one_day_tariff_method
+        : 'day_rent',
+      multi_day_tariff_method: ['day_rent', 'per_km', 'legacy_fuel'].includes(t.multi_day_tariff_method)
+        ? t.multi_day_tariff_method
+        : 'per_km',
+      notes: String(t.notes || '').trim(),
+    },
+  };
+}
+
+function loadVehicles() {
   try {
-    const raw = localStorage.getItem('rtt_vehicles');
+    const raw = safeGetItem('local', STORAGE_KEY) || safeGetItem('local', 'rtt_vehicles');
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed.map(normalizeVehicle);
       }
     }
-  } catch (e) {
-    console.error('Failed to load vehicles from localStorage:', e);
+  } catch {
+    // ignore parse errors
   }
-  return INITIAL_VEHICLES;
+  return DEFAULT_VEHICLES;
 }
 
-export const useVehicleStore = create((set, get) => ({
-  vehicles: loadLocalVehicles(),
-  selectedVehicleId: 5, // Innova Crysta default
-  isLoading: false,
+function saveVehicles(list) {
+  safeSetItem('local', STORAGE_KEY, JSON.stringify(list));
+}
 
-  fetchVehicles: async () => {
-    set({ isLoading: true });
-    try {
-      const res = await apiClient.get('/vehicles/?all=true');
-      if (res.data && Array.isArray(res.data) && res.data.length > 0) {
-        const formatted = res.data.map((v) => ({
-          id: v.id,
-          name: v.name,
-          vehicle_type: v.vehicle_type,
-          seating_capacity: parseInt(v.seating_capacity, 10) || 4,
-          is_active: v.is_active,
-          tariff: {
-            day_rent: parseFloat(v.tariff?.day_rent) || 0,
-            fuel_cost_per_km: parseFloat(v.tariff?.fuel_cost_per_km) || 0,
-            included_km: parseFloat(v.tariff?.included_km) || 250,
-            km_rate: parseFloat(v.tariff?.km_rate) || 0,
-            driver_bata: parseFloat(v.tariff?.driver_bata) || 0,
-            notes: v.tariff?.notes || ''
-          }
-        }));
-        set({ vehicles: formatted });
-        localStorage.setItem('rtt_vehicles', JSON.stringify(formatted));
-      }
-    } catch (err) {
-      // Offline fallback: keep localStorage data
-      console.warn('Backend unavailable, using local vehicles:', err.message);
-    } finally {
-      set({ isLoading: false });
-    }
-  },
+export const useVehicleStore = create((set, get) => {
+  const initial = loadVehicles();
+  const defaultSelected = initial.find((v) => v.id === 'innova-crysta')?.id || initial[0]?.id || '';
 
-  selectVehicle: (id) => {
-    set({ selectedVehicleId: id });
-  },
+  return {
+    vehicles: initial,
+    selectedVehicleId: defaultSelected,
 
-  getSelectedVehicle: () => {
-    const { vehicles, selectedVehicleId } = get();
-    return vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
-  },
+    selectVehicle: (id) => set({ selectedVehicleId: String(id) }),
 
-  updateVehicleTariff: async (vehicleId, updatedTariff) => {
-    const { vehicles } = get();
-    const updated = vehicles.map((v) => {
-      if (v.id === vehicleId) {
-        return {
-          ...v,
-          tariff: {
-            ...v.tariff,
-            ...updatedTariff
-          }
-        };
-      }
-      return v;
-    });
+    getSelectedVehicle: () => {
+      const { vehicles, selectedVehicleId } = get();
+      return (
+        vehicles.find((v) => String(v.id) === String(selectedVehicleId) && v.is_active) ||
+        vehicles.find((v) => v.is_active) ||
+        vehicles[0] ||
+        null
+      );
+    },
 
-    set({ vehicles: updated });
-    localStorage.setItem('rtt_vehicles', JSON.stringify(updated));
-
-    // Async sync to backend
-    try {
-      await apiClient.put(`/vehicles/${vehicleId}/tariff/`, updatedTariff);
-    } catch (e) {
-      // Local changes are already safe
-    }
-  },
-
-  addVehicle: async (newVehicleData) => {
-    const { vehicles } = get();
-    const newId = Date.now();
-    const vehicleObj = {
-      id: newId,
-      name: newVehicleData.name,
-      vehicle_type: newVehicleData.vehicle_type || 'Sedan',
-      seating_capacity: parseInt(newVehicleData.seating_capacity, 10) || 4,
-      is_active: true,
-      tariff: {
-        day_rent: parseFloat(newVehicleData.day_rent) || 0,
-        fuel_cost_per_km: parseFloat(newVehicleData.fuel_cost_per_km) || 0,
-        included_km: parseFloat(newVehicleData.included_km) || 250,
-        km_rate: parseFloat(newVehicleData.km_rate) || 0,
-        driver_bata: parseFloat(newVehicleData.driver_bata) || 0,
-        notes: newVehicleData.notes || '',
-      }
-    };
-
-    const nextVehicles = [...vehicles, vehicleObj];
-    set({ vehicles: nextVehicles, selectedVehicleId: newId });
-    localStorage.setItem('rtt_vehicles', JSON.stringify(nextVehicles));
-
-    // Try creating on backend
-    try {
-      const res = await apiClient.post('/vehicles/', {
-        name: vehicleObj.name,
-        vehicle_type: vehicleObj.vehicle_type,
-        seating_capacity: vehicleObj.seating_capacity,
-        day_rent: vehicleObj.tariff.day_rent,
-        fuel_cost_per_km: vehicleObj.tariff.fuel_cost_per_km,
-        included_km: vehicleObj.tariff.included_km,
-        km_rate: vehicleObj.tariff.km_rate,
-        driver_bata: vehicleObj.tariff.driver_bata,
+    addVehicle: (data) => {
+      const newVehicle = normalizeVehicle({
+        ...data,
+        id: `veh-${Date.now()}`,
+        is_active: true,
+        tariff: data.tariff || data,
       });
-      if (res.data && res.data.id) {
-        // Update local temporary id with backend id
-        const synced = nextVehicles.map(v => v.id === newId ? { ...v, id: res.data.id } : v);
-        set({ vehicles: synced, selectedVehicleId: res.data.id });
-        localStorage.setItem('rtt_vehicles', JSON.stringify(synced));
+      const next = [...get().vehicles, newVehicle];
+      saveVehicles(next);
+      set({ vehicles: next, selectedVehicleId: newVehicle.id });
+      return newVehicle;
+    },
+
+    updateVehicle: (id, updated) => {
+      const next = get().vehicles.map((v) =>
+        String(v.id) === String(id)
+          ? normalizeVehicle({
+              ...v,
+              ...updated,
+              id: v.id,
+              tariff: { ...v.tariff, ...(updated.tariff || {}) },
+            })
+          : v
+      );
+      saveVehicles(next);
+      set({ vehicles: next });
+    },
+
+    duplicateVehicle: (id) => {
+      const src = get().vehicles.find((v) => String(v.id) === String(id));
+      if (!src) return null;
+      const copy = normalizeVehicle({
+        ...src,
+        id: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        name: `${src.name} (Copy)`,
+        tariff: { ...src.tariff },
+      });
+      const next = [...get().vehicles, copy];
+      saveVehicles(next);
+      set({ vehicles: next, selectedVehicleId: copy.id });
+      return copy;
+    },
+
+    toggleVehicleActive: (id) => {
+      const next = get().vehicles.map((v) =>
+        String(v.id) === String(id) ? { ...v, is_active: !v.is_active } : v
+      );
+      saveVehicles(next);
+      set({ vehicles: next });
+    },
+
+    deleteVehicle: (id) => {
+      const next = get().vehicles.filter((v) => String(v.id) !== String(id));
+      saveVehicles(next);
+      const currSelected = get().selectedVehicleId;
+      const nextSelected =
+        String(currSelected) === String(id) ? (next.find((v) => v.is_active)?.id || next[0]?.id || '') : currSelected;
+      set({ vehicles: next, selectedVehicleId: nextSelected });
+    },
+
+    replaceVehicles: (list) => {
+      if (!Array.isArray(list) || list.length === 0) return;
+      const normalized = list.map(normalizeVehicle);
+      saveVehicles(normalized);
+      set({ vehicles: normalized, selectedVehicleId: normalized[0].id });
+    },
+
+    resetDefaultVehicles: async () => {
+      let catalog = DEFAULT_VEHICLES;
+      try {
+        const res = await apiClient.get('/vehicles/defaults', { timeout: 5000 });
+        if (Array.isArray(res.data?.vehicles) && res.data.vehicles.length > 0) {
+          catalog = res.data.vehicles.map(normalizeVehicle);
+        }
+      } catch {
+        // use built-in defaults
       }
-    } catch (e) {
-      console.warn('Backend sync failed, saved locally:', e);
-    }
-  },
-
-  toggleVehicleActive: async (vehicleId) => {
-    const { vehicles } = get();
-    const nextVehicles = vehicles.map(v => v.id === vehicleId ? { ...v, is_active: !v.is_active } : v);
-    set({ vehicles: nextVehicles });
-    localStorage.setItem('rtt_vehicles', JSON.stringify(nextVehicles));
-
-    try {
-      await apiClient.patch(`/vehicles/${vehicleId}/toggle_active/`);
-    } catch (e) {}
-  },
-
-  deleteVehicle: async (vehicleId) => {
-    const { vehicles, selectedVehicleId } = get();
-    const nextVehicles = vehicles.filter(v => v.id !== vehicleId);
-    let nextSelected = selectedVehicleId;
-    if (selectedVehicleId === vehicleId && nextVehicles.length > 0) {
-      nextSelected = nextVehicles[0].id;
-    }
-    set({ vehicles: nextVehicles, selectedVehicleId: nextSelected });
-    localStorage.setItem('rtt_vehicles', JSON.stringify(nextVehicles));
-
-    try {
-      await apiClient.delete(`/vehicles/${vehicleId}/`);
-    } catch (e) {}
-  },
-
-  resetDefaultVehicles: () => {
-    set({ vehicles: INITIAL_VEHICLES, selectedVehicleId: 5 });
-    localStorage.setItem('rtt_vehicles', JSON.stringify(INITIAL_VEHICLES));
-  }
-}));
+      saveVehicles(catalog);
+      set({
+        vehicles: catalog,
+        selectedVehicleId: catalog.find((v) => v.id === 'innova-crysta')?.id || catalog[0]?.id || '',
+      });
+    },
+  };
+});

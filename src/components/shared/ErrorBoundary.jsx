@@ -12,57 +12,31 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error('ErrorBoundary caught an error:', error, errorInfo);
+    console.error('ErrorBoundary caught:', error, errorInfo);
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ maxWidth: '600px', margin: '40px auto', padding: '24px' }}>
-          <div className="glass-panel" style={{
-            padding: '28px',
-            textAlign: 'center',
-            border: '1px solid rgba(244, 63, 94, 0.4)',
-            background: 'var(--bg-surface)',
-          }}>
-            <div style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '50%',
-              background: 'var(--accent-rose-subtle)',
-              color: 'var(--accent-rose)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}>
-              <AlertTriangle size={24} />
-            </div>
-
-            <h3 style={{ fontSize: '1.2rem', fontWeight: '800', marginBottom: '8px', color: 'var(--text-heading)' }}>
-              Component Display Issue
-            </h3>
-
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '18px', lineHeight: 1.5 }}>
-              {this.state.error?.message || 'An unexpected rendering error occurred in this view.'}
+        <div className="page-wrapper" style={{ maxWidth: '580px' }}>
+          <div className="card" style={{ textAlign: 'center', borderColor: 'var(--accent-rose)' }}>
+            <AlertTriangle size={30} color="var(--accent-rose)" style={{ margin: '0 auto 12px' }} />
+            <h3 style={{ marginBottom: '6px' }}>Something went wrong</h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
+              {this.state.error?.message || 'An unexpected rendering error occurred.'}
             </p>
-
             <button
-              onClick={() => {
-                this.setState({ hasError: false, error: null });
-                window.location.reload();
-              }}
+              type="button"
               className="btn-primary"
-              style={{ padding: '9px 18px' }}
+              onClick={() => this.setState({ hasError: false, error: null })}
             >
-              <RotateCcw size={16} />
-              <span>Reload Workspace</span>
+              <RotateCcw size={15} />
+              <span>Retry View</span>
             </button>
           </div>
         </div>
       );
     }
-
     return this.props.children;
   }
 }

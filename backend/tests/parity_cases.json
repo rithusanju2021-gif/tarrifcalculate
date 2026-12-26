@@ -1,0 +1,91 @@
+{
+  "single_day_cases": [
+    {
+      "name": "day_rent_below_included_km",
+      "input": { "actual_km": 180, "trip_days": 1, "min_billing_days": 1, "tariff_method": "day_rent", "day_rent": 2200, "included_km": 250, "extra_km_rate": 13, "driver_bata": 400 },
+      "expected_paise": { "base_rental": 220000, "extra_km_charge": 0, "driver_bata_total": 40000, "final_amount": 260000 }
+    },
+    {
+      "name": "day_rent_exact_included_km",
+      "input": { "actual_km": 250, "trip_days": 1, "min_billing_days": 1, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 250, "extra_km_rate": 16, "driver_bata": 500 },
+      "expected_paise": { "base_rental": 300000, "extra_km_charge": 0, "driver_bata_total": 50000, "final_amount": 350000 }
+    },
+    {
+      "name": "day_rent_innova_crysta_madurai_rameswaram_385",
+      "input": { "actual_km": 385, "trip_days": 1, "min_billing_days": 1, "tariff_method": "day_rent", "day_rent": 4500, "included_km": 300, "extra_km_rate": 22, "driver_bata": 600, "vehicle_name": "Innova Crysta" },
+      "expected_paise": { "base_rental": 450000, "extra_km_charge": 187000, "driver_bata_total": 60000, "final_amount": 697000 }
+    },
+    {
+      "name": "day_rent_fractional_half_up_rounding",
+      "input": { "actual_km": 301.05, "trip_days": 1, "min_billing_days": 1, "tariff_method": "day_rent", "day_rent": 1000, "included_km": 300, "extra_km_rate": 10.5, "driver_bata": 250.25 },
+      "expected_paise": { "base_rental": 100000, "extra_km_charge": 1103, "driver_bata_total": 25025, "final_amount": 126128 }
+    },
+    {
+      "name": "day_rent_min_billing_days_2",
+      "input": { "actual_km": 420, "trip_days": 1, "min_billing_days": 2, "tariff_method": "day_rent", "day_rent": 2200, "included_km": 250, "extra_km_rate": 13, "driver_bata": 400 },
+      "expected_paise": { "base_rental": 440000, "extra_km_charge": 0, "driver_bata_total": 80000, "final_amount": 520000 }
+    },
+    {
+      "name": "day_rent_zero_km_additional_charges",
+      "input": { "actual_km": 0, "trip_days": 1, "min_billing_days": 1, "tariff_method": "day_rent", "day_rent": 2400, "included_km": 250, "extra_km_rate": 14, "driver_bata": 400, "additional_charges": { "toll": 120.5, "parking": 50, "permit": 300, "other": 29.5 } },
+      "expected_paise": { "base_rental": 240000, "extra_km_charge": 0, "driver_bata_total": 40000, "additional_charges_total": 50000, "final_amount": 330000 }
+    },
+    {
+      "name": "per_km_below_min",
+      "input": { "actual_km": 150, "trip_days": 1, "min_billing_days": 1, "tariff_method": "per_km", "km_rate": 14, "min_km_per_day": 250, "driver_bata": 400 },
+      "expected_paise": { "base_rental": 350000, "extra_km_charge": 0, "driver_bata_total": 40000, "final_amount": 390000 }
+    },
+    {
+      "name": "per_km_above_min_no_double_charge",
+      "input": { "actual_km": 384.96, "trip_days": 1, "min_billing_days": 1, "tariff_method": "per_km", "km_rate": 22.35, "min_km_per_day": 300, "driver_bata": 600 },
+      "expected_paise": { "base_rental": 860386, "extra_km_charge": 0, "driver_bata_total": 60000, "final_amount": 920386 }
+    },
+    {
+      "name": "per_km_multiday_min_billing",
+      "input": { "actual_km": 600, "trip_days": 2, "min_billing_days": 3, "tariff_method": "per_km", "km_rate": 20, "min_km_per_day": 250, "driver_bata": 500 },
+      "expected_paise": { "base_rental": 1500000, "extra_km_charge": 0, "driver_bata_total": 150000, "final_amount": 1650000 }
+    },
+    {
+      "name": "legacy_m1_within_limit",
+      "input": { "actual_km": 180, "trip_days": 1, "tariff_method": "legacy_fuel", "day_rent": 3000, "fuel_cost_per_km": 15, "included_km": 250, "km_rate": 18, "driver_bata": 500 },
+      "expected_paise": { "base_rental": 300000, "fuel_charge": 270000, "driver_bata_total": 50000, "final_amount": 620000 }
+    },
+    {
+      "name": "legacy_m2_exceeds_limit",
+      "input": { "actual_km": 320, "trip_days": 1, "tariff_method": "legacy_fuel", "day_rent": 3000, "fuel_cost_per_km": 15, "included_km": 250, "km_rate": 18, "driver_bata": 500 },
+      "expected_paise": { "base_rental": 576000, "fuel_charge": 0, "driver_bata_total": 50000, "final_amount": 626000 }
+    },
+    {
+      "name": "legacy_manual_override_m2",
+      "input": { "actual_km": 150, "trip_days": 1, "tariff_method": "legacy_fuel", "day_rent": 3000, "fuel_cost_per_km": 15, "included_km": 250, "km_rate": 18, "driver_bata": 500, "legacy_sub_method": 2 },
+      "expected_paise": { "base_rental": 270000, "fuel_charge": 0, "driver_bata_total": 50000, "final_amount": 320000 }
+    },
+    {
+      "name": "urbania_high_rate_indian_grouping",
+      "input": { "actual_km": 1200, "trip_days": 3, "min_billing_days": 3, "tariff_method": "day_rent", "day_rent": 7500, "included_km": 300, "extra_km_rate": 34, "driver_bata": 900, "additional_charges": { "permit": 2500, "toll": 1200 } },
+      "expected_paise": { "base_rental": 2250000, "extra_km_charge": 1020000, "driver_bata_total": 270000, "additional_charges_total": 370000, "final_amount": 3910000 }
+    }
+  ],
+  "multi_day_cases": [
+    {
+      "name": "mixed_methods_with_package_charges",
+      "days": [
+        { "day_number": 1, "actual_km": 200, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 250, "extra_km_rate": 16, "driver_bata": 500 },
+        { "day_number": 2, "actual_km": 320.5, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 250, "extra_km_rate": 16.5, "driver_bata": 500 },
+        { "day_number": 3, "actual_km": 280.25, "tariff_method": "per_km", "km_rate": 16.75, "min_km_per_day": 250, "driver_bata": 500 }
+      ],
+      "min_billing_days": 3,
+      "package_additional_charges": { "toll": 500, "parking": 200.5 },
+      "expected_final_paise": 1405794
+    },
+    {
+      "name": "short_tour_min_billing_days_2",
+      "days": [
+        { "day_number": 1, "actual_km": 200, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 250, "extra_km_rate": 16, "driver_bata": 500 }
+      ],
+      "min_billing_days": 2,
+      "package_additional_charges": {},
+      "expected_final_paise": 700000
+    }
+  ]
+}

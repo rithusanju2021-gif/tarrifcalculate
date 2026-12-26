@@ -1,13 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useOneDayStore } from '../../store/useOneDayStore';
-import { useVehicleStore } from '../../store/useVehicleStore';
-import { useSavedTripsStore } from '../../store/useSavedTripsStore';
-import LocationInput from '../shared/LocationInput';
-import TariffPanel from '../shared/TariffPanel';
-import DistanceBadge from '../shared/DistanceBadge';
-import MethodBadge from '../shared/MethodBadge';
 import {
-  MapPin,
   ArrowRight,
   Repeat,
   Trash2,
@@ -15,219 +7,277 @@ import {
   MoveDown,
   Car,
   FileDown,
-  Share2,
-  BookmarkPlus,
+  Copy,
+  Printer,
   Check,
   Clock,
   Navigation,
-  Info,
-  Loader2
+  Loader2,
+  AlertCircle,
+  BookmarkPlus,
+  RefreshCw,
+  MessageCircle,
+  Eye,
+  Sparkles,
 } from 'lucide-react';
-import apiClient from '../../api/client';
+import {
+  useOneDayStore,
+  MADURAI_RAMESWARAM_PRESET,
+  CHENNAI_HERITAGE_PRESET,
+} from '../../store/useOneDayStore';
+import { useVehicleStore } from '../../store/useVehicleStore';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { useSessionHistoryStore } from '../../store/useSessionHistoryStore';
+import { suggestOptimizedOrder } from '../../api/client';
+import LocationInput from '../shared/LocationInput';
+import TariffPanel from '../shared/TariffPanel';
+import CustomerInfoCard from '../shared/CustomerInfoCard';
+import PrintableQuotationHeader from '../shared/PrintableQuotationHeader';
+import QuotationPreviewModal from '../shared/QuotationPreviewModal';
+import DistanceBadge from '../shared/DistanceBadge';
+import MethodBadge from '../shared/MethodBadge';
+import ConfirmModal from '../shared/ConfirmModal';
+import {
+  downloadQuotationPdf,
+  formatINR,
+  getWhatsAppText,
+  openWhatsAppShare,
+} from '../../utils/exports';
 
 export default function OneDayCalculator() {
-  const {
-    tripName,
-    setTripName,
-    stops,
-    includeReturn,
-    setIncludeReturn,
-    addStop,
-    removeStop,
-    reorderStops,
-    setManualKm,
-    legs,
-    totalKm,
-    totalDurationMin,
-    isCalculatingDistance,
-    calculateDistances,
-    customTariff,
-    setCustomTariff,
-    resetCustomTariff,
-    pricingMethod,
-    setPricingMethod,
-    getCalculatedCost,
-  } = useOneDayStore();
-
-  const { vehicles, selectedVehicleId, selectVehicle, getSelectedVehicle } = useVehicleStore();
-  const { saveOneDayTrip } = useSavedTripsStore();
+  const store = useOneDayStore();
+  const { vehicles, selectVehicle, getSelectedVehicle } = useVehicleStore();
+  const company = useSettingsStore((s) => s.company);
+  const addHistoryEntry = useSessionHistoryStore((s) => s.addEntry);
 
   const selectedVehicle = getSelectedVehicle();
-  const activeTariff = customTariff || selectedVehicle?.tariff || {};
+  const activeVehicles = vehicles.filter((v) => v.is_active);
+  const { config: tariffConfig, result: calc } = store.getCalculation(
+    selectedVehicle?.tariff,
+    selectedVehicle?.name
+  );
 
-  const [isCopied, setIsCopied] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [validationMsg, setValidationMsg] = useState('');
+  const [notice, setNotice] = useState('');
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-  const [saveSuccessMessage, setSaveSuccessMessage] = useState('');
+  const [isCopied, setIsCopied] = useState(false);
+  const [pendingRemoveStop, setPendingRemoveStop] = useState(null);
+  const [manualDrafts, setManualDrafts] = useState({});
+  const [showPreview, setShowPreview] = useState(false);
+  const [optSuggestion, setOptSuggestion] = useState(null);
+  const [isOptimizing, setIsOptimizing] = useState(false);
 
-  // Initial calculation on load if legs are empty
   useEffect(() => {
-    if (legs.length === 0 && stops.length >= 2) {
-      calculateDistances();
+    if (store.legs.length === 0 && store.stops.length >= 2) {
+      store.calculateDistances();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const costResult = getCalculatedCost(selectedVehicle?.tariff);
+  const flashNotice = (msg) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 3200);
+  };
 
-  const handleVehicleChange = (vId) => {
-    selectVehicle(vId);
-    // When changing vehicle, load its saved tariff
-    const v = vehicles.find((x) => x.id === vId);
-    if (v && v.tariff) {
-      setCustomTariff({ ...v.tariff });
+  const routeSequenceList =
+    store.includeReturn && store.stops.length >= 2
+      ? [...store.stops, store.stops[0]]
+      : store.stops;
+  const routeSequenceText = routeSequenceList.map((s) => s.name).join(' → ');
+
+  const handleAddStop = (loc) => {
+    const res = store.addStop(loc);
+    if (!res.ok) {
+      setValidationMsg(res.error);
+    } else {
+      setValidationMsg('');
+      setOptSuggestion(null);
     }
   };
 
-  const handleCopyWhatsApp = async () => {
-    const payload = {
-      title: tripName,
-      vehicle_name: selectedVehicle?.name || 'Tourist Vehicle',
-      total_km: costResult.actual_km,
-      total_cost: costResult.total_cost,
-      is_multiday: false,
-      details: {
-        legs,
-        tariff: costResult.tariff,
-        applied_method: costResult.applied_method,
-      }
-    };
+  const handleApplyManualKm = (legKey) => {
+    const raw = manualDrafts[legKey];
+    if (raw === undefined) return;
+    if (raw === '') {
+      store.setManualLegKm(legKey, '');
+      return;
+    }
+    const num = parseFloat(raw);
+    if (!Number.isFinite(num) || num < 0) {
+      setValidationMsg('Manual distance must be a valid non-negative number.');
+      return;
+    }
+    setValidationMsg('');
+    store.setManualLegKm(legKey, num);
+  };
 
+  const handleSuggestOptimizedOrder = async () => {
+    if (store.stops.length < 3) {
+      setValidationMsg('Add at least 3 stops to evaluate an optimized visiting order.');
+      return;
+    }
+    setIsOptimizing(true);
+    setValidationMsg('');
+    setOptSuggestion(null);
     try {
-      const res = await apiClient.post('/exports/whatsapp/', payload);
-      if (res.data && res.data.text) {
-        await navigator.clipboard.writeText(res.data.text);
-        setIsCopied(true);
-        setTimeout(() => setIsCopied(false), 2500);
+      const res = await suggestOptimizedOrder(store.stops, store.includeReturn);
+      if (res.available) {
+        setOptSuggestion(res);
+      } else {
+        setValidationMsg(res.reason || 'Stop order optimization unavailable.');
       }
-    } catch (e) {
-      // Fallback local text formatter
-      const text = `*RITHISH TOURS & TRAVELS*\n*Quotation:* ${tripName}\n*Vehicle:* ${selectedVehicle?.name}\n*Distance:* ${costResult.actual_km} km\n*Total:* ₹${costResult.total_cost.toFixed(2)}`;
+    } catch {
+      setValidationMsg('Optimization requires the FastAPI backend + OSRM table service. Entered stop order is preserved.');
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  const buildExportPayload = () => ({
+    title: store.tripName.trim() || 'One-Day Trip Quotation',
+    vehicle_name: selectedVehicle?.name || 'Tourist Vehicle',
+    vehicle_type: selectedVehicle?.vehicle_type || '',
+    seating_capacity: selectedVehicle?.seating_capacity || null,
+    is_multiday: false,
+    total_km: calc.total_distance_km,
+    total_cost: calc.final_amount,
+    customer: {
+      ...store.customer,
+      passengers: store.customer.passengers ? parseInt(store.customer.passengers, 10) || null : null,
+    },
+    company,
+    details: {
+      route_sequence: routeSequenceText,
+      legs: store.legs,
+      calculation: calc,
+    },
+  });
+
+  const handleCopyWhatsApp = async () => {
+    const text = await getWhatsAppText(buildExportPayload());
+    try {
       await navigator.clipboard.writeText(text);
       setIsCopied(true);
+      flashNotice('WhatsApp quotation copied!');
       setTimeout(() => setIsCopied(false), 2500);
+    } catch {
+      flashNotice('Clipboard blocked — use Open WhatsApp instead.');
     }
+  };
+
+  const handleOpenWhatsApp = async () => {
+    const text = await getWhatsAppText(buildExportPayload());
+    openWhatsAppShare(text, store.customer.phone);
   };
 
   const handleDownloadPdf = async () => {
+    if (!store.tripName.trim()) {
+      setValidationMsg('Please enter a trip title before exporting.');
+      return;
+    }
     setIsDownloadingPdf(true);
-    const payload = {
-      title: tripName,
-      vehicle_name: selectedVehicle?.name || 'Tourist Vehicle',
-      total_km: costResult.actual_km,
-      total_cost: costResult.total_cost,
-      is_multiday: false,
-      details: {
-        legs,
-        tariff: costResult.tariff,
-        applied_method: costResult.applied_method,
-        formula: costResult.formula,
-      }
-    };
-
     try {
-      const res = await apiClient.post('/exports/pdf/', payload, { responseType: 'blob' });
-      const blob = new Blob([res.data], { type: 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `RTT_${tripName.replace(/\s+/g, '_')}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch (e) {
-      alert('PDF generation server request failed. Please check backend connection.');
+      const res = await downloadQuotationPdf(buildExportPayload());
+      flashNotice(res.source === 'backend' ? 'PDF downloaded (ReportLab server).' : 'PDF downloaded (client fallback).');
     } finally {
       setIsDownloadingPdf(false);
     }
   };
 
-  const handleSaveTrip = async () => {
-    setIsSaving(true);
-    const tripData = {
-      name: tripName,
-      vehicle_name: selectedVehicle?.name || '',
-      vehicle_id: selectedVehicleId,
-      stops,
-      include_return: includeReturn,
-      legs,
-      actual_km: costResult.actual_km,
-      pricing_method: pricingMethod,
-      applied_method: costResult.applied_method,
-      tariff_snapshot: costResult.tariff,
-      total_cost: costResult.total_cost,
-    };
-
-    await saveOneDayTrip(tripData);
-    setIsSaving(false);
-    setSaveSuccessMessage('Trip quotation saved successfully!');
-    setTimeout(() => setSaveSuccessMessage(''), 3000);
+  const handleSaveToHistory = () => {
+    if (!store.tripName.trim() || store.stops.length < 2) {
+      setValidationMsg('Enter a trip name and at least 2 locations before saving.');
+      return;
+    }
+    addHistoryEntry({
+      type: 'oneday',
+      title: store.tripName.trim(),
+      vehicleId: selectedVehicle?.id,
+      vehicleName: selectedVehicle?.name || 'Tourist Vehicle',
+      totalKm: calc.total_distance_km,
+      totalCost: calc.final_amount,
+      methodLabel: calc.method_label,
+      hasRoutingError: store.hasRoutingError,
+      snapshot: {
+        title: store.tripName.trim(),
+        stops: store.stops,
+        includeReturn: store.includeReturn,
+        manualOverrides: store.manualOverrides,
+        legs: store.legs,
+        totalKm: store.totalKm,
+        totalDurationMin: store.totalDurationMin,
+        routeSource: store.routeSource,
+        hasRoutingError: store.hasRoutingError,
+        tariffOverrides: store.tariffOverrides,
+        tariffMethodOverride: store.tariffMethodOverride,
+        legacySubMethod: store.legacySubMethod,
+        additionalCharges: store.additionalCharges,
+        customer: store.customer,
+      },
+      exportPayload: buildExportPayload(),
+    });
+    flashNotice('Saved to Session History (persists until tab closes).');
   };
 
   return (
-    <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '20px 14px' }}>
-      {/* Top Banner */}
-      <div style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '14px',
-        marginBottom: '20px',
-      }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="badge" style={{ background: 'var(--accent-gold-subtle)', color: 'var(--text-gold)', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-              ONE-DAY CALCULATOR
-            </span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Real Road Distance &amp; Rental Calculator</span>
+    <div className="page-wrapper">
+      <PrintableQuotationHeader
+        title={store.tripName}
+        vehicleName={`${selectedVehicle?.name || 'Tourist Vehicle'} (${selectedVehicle?.seating_capacity || '-'} Seater)`}
+        customer={store.customer}
+        tourType="One-Day Trip"
+      />
+
+      {/* Header */}
+      <div
+        className="no-print"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'flex-end',
+          justifyContent: 'space-between',
+          gap: '12px',
+          marginBottom: '14px',
+        }}
+      >
+        <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+            <span className="badge badge-gold">One-Day Calculator</span>
+            {store.routeSource && <DistanceBadge source={store.routeSource} />}
+            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setOptSuggestion(null); store.loadPreset(MADURAI_RAMESWARAM_PRESET); }}>
+              Madurai–Rameswaram Preset
+            </button>
+            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setOptSuggestion(null); store.loadPreset(CHENNAI_HERITAGE_PRESET); }}>
+              Chennai Heritage
+            </button>
           </div>
+          <label className="label-text" htmlFor="oneday-trip-title">Trip Name</label>
           <input
+            id="oneday-trip-title"
             type="text"
-            value={tripName}
-            onChange={(e) => setTripName(e.target.value)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              borderBottom: '1px solid var(--border-medium)',
-              color: 'var(--text-heading)',
-              fontSize: '1.4rem',
-              fontWeight: '800',
-              fontFamily: 'var(--font-heading)',
-              padding: '4px 0',
-              width: '100%',
-              maxWidth: '550px',
-            }}
-            placeholder="Trip Name (e.g. Chennai to Mahabalipuram)"
+            className="input-field"
+            value={store.tripName}
+            onChange={(e) => store.setTripName(e.target.value)}
+            style={{ fontWeight: 700 }}
           />
         </div>
 
-        {/* Vehicle Selection Header */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          background: 'var(--bg-surface)',
-          padding: '8px 14px',
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--border-medium)',
-        }}>
-          <Car size={18} color="var(--accent-gold)" />
-          <div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Select Vehicle:</div>
+        <div style={{ flex: '0 1 260px', width: '100%' }}>
+          <label className="label-text" htmlFor="oneday-vehicle-select">Select Vehicle</label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+            <Car size={17} color="var(--accent-gold)" />
             <select
-              value={selectedVehicleId}
-              onChange={(e) => handleVehicleChange(parseInt(e.target.value, 10))}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-primary)',
-                fontWeight: '700',
-                fontSize: '0.95rem',
-                cursor: 'pointer',
+              id="oneday-vehicle-select"
+              className="input-field"
+              value={selectedVehicle?.id || ''}
+              onChange={(e) => {
+                selectVehicle(e.target.value);
+                store.resetTariffOverrides();
               }}
+              style={{ fontWeight: 600 }}
             >
-              {vehicles.filter(v => v.is_active).map((v) => (
-                <option key={v.id} value={v.id} style={{ background: 'var(--bg-surface-elevated)', color: 'var(--text-primary)' }}>
+              {activeVehicles.map((v) => (
+                <option key={v.id} value={v.id}>
                   {v.name} ({v.seating_capacity} Seater {v.vehicle_type})
                 </option>
               ))}
@@ -236,458 +286,451 @@ export default function OneDayCalculator() {
         </div>
       </div>
 
-      {saveSuccessMessage && (
-        <div style={{
-          background: 'var(--accent-emerald-subtle)',
-          color: '#34d399',
-          border: '1px solid rgba(16, 185, 129, 0.4)',
-          padding: '10px 16px',
-          borderRadius: 'var(--radius-md)',
-          marginBottom: '16px',
-          fontSize: '0.88rem',
-          fontWeight: '600',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-        }}>
-          <Check size={18} />
-          <span>{saveSuccessMessage}</span>
+      {notice && (
+        <div className="alert-bar alert-success no-print" role="status">
+          <Check size={16} style={{ flexShrink: 0, marginTop: '2px' }} /> <span>{notice}</span>
+        </div>
+      )}
+      {validationMsg && (
+        <div className="alert-bar alert-error no-print" role="alert">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} /> <span>{validationMsg}</span>
+        </div>
+      )}
+      {store.distanceError && (
+        <div className="alert-bar alert-warn no-print" role="alert">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} /> <span>{store.distanceError}</span>
         </div>
       )}
 
-      {/* Main Grid: Left = Itinerary & Stops, Right = Tariff & Result */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-        gap: '20px',
-      }}>
-        {/* Left Column: Stops & Routing */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Stops List Card */}
-          <div className="glass-panel" style={{ padding: '16px' }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '14px',
-              paddingBottom: '10px',
-              borderBottom: '1px solid var(--border-subtle)',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Navigation size={18} color="var(--accent-gold)" />
-                <h3 style={{ fontSize: '1rem', fontWeight: '700' }}>Sightseeing Stops &amp; Route</h3>
-              </div>
-
-              {isCalculatingDistance && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--accent-gold)' }}>
-                  <Loader2 size={14} className="pulse-indicator" style={{ animation: 'spin 1s linear infinite' }} />
-                  <span>Routing road engine...</span>
-                </div>
-              )}
-            </div>
-
-            {/* List of stops */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
-              {stops.map((stop, idx) => {
-                const isStart = idx === 0;
-                const isLast = idx === stops.length - 1;
-
-                return (
-                  <div
-                    key={stop.id}
-                    style={{
-                      background: 'var(--bg-surface-elevated)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '12px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div style={{
-                          width: '26px',
-                          height: '26px',
-                          borderRadius: '50%',
-                          background: isStart ? 'var(--accent-gold)' : (isLast ? 'var(--accent-cyan)' : 'var(--bg-surface-hover)'),
-                          color: isStart ? '#000' : '#fff',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '0.75rem',
-                          fontWeight: '800',
-                          flexShrink: 0,
-                        }}>
-                          {idx + 1}
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '0.92rem', fontWeight: '700' }}>
-                            {stop.name}
-                          </div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            {isStart ? 'Starting Location' : (isLast ? 'Destination Stop' : 'Sightseeing Stop')}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Controls: Reorder & Delete */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        {idx > 0 && (
-                          <button
-                            onClick={() => reorderStops(idx, idx - 1)}
-                            title="Move Up"
-                            style={{ color: 'var(--text-muted)', padding: '4px' }}
-                          >
-                            <MoveUp size={15} />
-                          </button>
-                        )}
-                        {idx < stops.length - 1 && (
-                          <button
-                            onClick={() => reorderStops(idx, idx + 1)}
-                            title="Move Down"
-                            style={{ color: 'var(--text-muted)', padding: '4px' }}
-                          >
-                            <MoveDown size={15} />
-                          </button>
-                        )}
-                        {stops.length > 2 && (
-                          <button
-                            onClick={() => removeStop(stop.id)}
-                            title="Remove Stop"
-                            style={{ color: '#fda4af', padding: '4px', marginLeft: '4px' }}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Manual KM Override Box (allowed for destination legs) */}
-                    {!isStart && (
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        background: 'var(--card-inner-bg)',
-                        padding: '6px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        fontSize: '0.78rem',
-                      }}>
-                        <span style={{ color: 'var(--text-muted)' }}>Manual distance correction (km):</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={stop.manual_km ?? ''}
-                          onChange={(e) => setManualKm(idx, e.target.value)}
-                          placeholder="Auto (OSRM)"
-                          style={{
-                            width: '105px',
-                            padding: '3px 8px',
-                            background: 'var(--bg-surface)',
-                            border: '1px solid var(--border-medium)',
-                            borderRadius: 'var(--radius-sm)',
-                            color: stop.manual_km !== null ? 'var(--accent-cyan)' : 'var(--text-primary)',
-                            fontWeight: stop.manual_km !== null ? '700' : '400',
-                            fontSize: '0.8rem',
-                            textAlign: 'right',
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Add Next Stop Input */}
-            <div style={{ marginBottom: '14px' }}>
-              <label className="label-text">Add Sightseeing Stop or Destination</label>
-              <LocationInput onSelectLocation={addStop} placeholder="Type location (e.g. Mahabalipuram, Pondicherry)..." />
-            </div>
-
-            {/* Return to Start Journey Option */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              background: 'var(--bg-surface-elevated)',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-subtle)',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Repeat size={17} color="var(--accent-gold)" />
-                <div>
-                  <div style={{ fontSize: '0.86rem', fontWeight: '700' }}>Include Return Journey</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    Calculates road distance back to starting point ({stops[0]?.name})
-                  </div>
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={includeReturn}
-                onChange={(e) => setIncludeReturn(e.target.checked)}
-                style={{ width: '18px', height: '18px', accentColor: 'var(--accent-gold)', cursor: 'pointer' }}
-              />
-            </div>
-          </div>
-
-          {/* Route Legs & Road Distance Breakdown Table */}
-          <div className="glass-panel" style={{ padding: '16px' }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '12px',
-              paddingBottom: '8px',
-              borderBottom: '1px solid var(--border-subtle)',
-            }}>
-              <h4 style={{ fontSize: '0.92rem', fontWeight: '700' }}>Consecutive Road Route Legs</h4>
-              <button
-                onClick={calculateDistances}
-                style={{
-                  fontSize: '0.74rem',
-                  color: 'var(--accent-gold)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                <span>Recalculate Routes</span>
-              </button>
-            </div>
-
-            {legs.length === 0 ? (
-              <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                Add at least 2 locations to see route distance calculations.
-              </div>
+      {optSuggestion && (
+        <div className="alert-bar alert-info no-print" style={{ justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ flex: '1 1 240px' }}>
+            {optSuggestion.is_already_optimal ? (
+              <span><strong>Entered order is already optimal</strong> (~{optSuggestion.original_km.toFixed(1)} km).</span>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {legs.map((leg, idx) => (
-                  <div
-                    key={`leg-${idx}`}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.02)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '10px 12px',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '700' }}>#{idx + 1}</span>
-                      <span style={{ fontSize: '0.88rem', fontWeight: '600' }}>{leg.from}</span>
-                      <ArrowRight size={14} color="var(--text-muted)" />
-                      <span style={{ fontSize: '0.88rem', fontWeight: '600' }}>{leg.to}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--text-gold)' }}>
-                        {leg.distance_km} km
-                      </span>
-                      {leg.duration_min > 0 && (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                          <Clock size={12} />
-                          ~{leg.duration_min}m
-                        </span>
-                      )}
-                      <DistanceBadge source={leg.source} />
-                    </div>
-                  </div>
-                ))}
-
-                {/* Total Road Distance Summary */}
-                <div style={{
-                  marginTop: '10px',
-                  padding: '12px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-surface-elevated)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}>
-                  <span style={{ fontSize: '0.88rem', fontWeight: '700' }}>Total Road Distance:</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--text-gold)', fontFamily: 'var(--font-heading)' }}>
-                      {totalKm.toFixed(2)} km
-                    </span>
-                    {totalDurationMin > 0 && (
-                      <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        (~{Math.round(totalDurationMin / 60)}h {Math.round(totalDurationMin % 60)}m driving)
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <span>
+                <strong>Suggested order saves {optSuggestion.saved_km.toFixed(1)} km</strong> ({optSuggestion.original_km.toFixed(1)} → {optSuggestion.suggested_km.toFixed(1)} km):{' '}
+                {optSuggestion.suggested_stops.map((s) => s.name).join(' → ')}
+              </span>
             )}
           </div>
-        </div>
-
-        {/* Right Column: Tariff Config & Live Results Card */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Tariff Config Panel */}
-          <TariffPanel
-            tariff={activeTariff}
-            onChangeTariff={setCustomTariff}
-            pricingMethod={pricingMethod}
-            onChangePricingMethod={setPricingMethod}
-            actualKm={totalKm}
-            vehicleName={selectedVehicle?.name}
-            onResetToVehicleDefaults={() => {
-              if (selectedVehicle?.tariff) {
-                setCustomTariff({ ...selectedVehicle.tariff });
-              }
-            }}
-          />
-
-          {/* Live Cost Result Dashboard Card */}
-          <div className="glass-panel" style={{
-            padding: '20px',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            boxShadow: 'var(--shadow-gold)',
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '16px',
-            }}>
-              <div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  Trip Rental Estimate
-                </div>
-                <div style={{ fontSize: '1.1rem', fontWeight: '800' }}>
-                  {selectedVehicle?.name}
-                </div>
-              </div>
-
-              <MethodBadge
-                method={costResult.applied_method}
-                isManualOverride={costResult.is_manual_override}
-              />
-            </div>
-
-            {/* Cost Breakdown Details */}
-            <div style={{
-              background: 'var(--card-inner-bg)',
-              borderRadius: 'var(--radius-md)',
-              padding: '14px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              marginBottom: '16px',
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Actual Distance:</span>
-                <span style={{ fontWeight: '700' }}>{costResult.actual_km.toFixed(2)} km</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Included KM Limit:</span>
-                <span style={{ fontWeight: '700', color: 'var(--text-gold)' }}>{costResult.included_km} km</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Day Rent:</span>
-                <span>₹{costResult.day_rent.toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Fuel Cost per KM:</span>
-                <span>₹{costResult.fuel_cost_per_km.toFixed(2)} / km</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>KM Rate (Method 2):</span>
-                <span>₹{costResult.km_rate.toFixed(2)} / km</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Driver Bata:</span>
-                <span>₹{costResult.driver_bata.toFixed(2)}</span>
-              </div>
-
-              <div style={{ height: '1px', background: 'var(--border-subtle)', margin: '4px 0' }} />
-
-              <div style={{
-                fontSize: '0.78rem',
-                color: 'var(--text-muted)',
-                lineHeight: 1.4,
-              }}>
-                <strong>Formula:</strong> {costResult.formula}
-              </div>
-            </div>
-
-            {/* Big Total Price */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
-              marginBottom: '20px',
-              padding: '10px 14px',
-              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(217, 119, 6, 0.05))',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid rgba(245, 158, 11, 0.25)',
-            }}>
-              <div>
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-gold)', fontWeight: '700' }}>TOTAL QUOTATION</span>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>All distance &amp; rental bata included</div>
-              </div>
-              <div style={{
-                fontSize: '1.85rem',
-                fontWeight: '800',
-                fontFamily: 'var(--font-heading)',
-                color: 'var(--text-heading)',
-              }}>
-                ₹{costResult.total_cost.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
-
-            {/* Actions: Save, PDF, WhatsApp */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {!optSuggestion.is_already_optimal && (
               <button
-                className="btn-secondary"
-                onClick={handleDownloadPdf}
-                disabled={isDownloadingPdf}
-                style={{ width: '100%' }}
+                type="button"
+                className="btn-primary"
+                style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.76rem' }}
+                onClick={() => {
+                  store.applyOptimizedStops(optSuggestion.suggested_stops);
+                  setOptSuggestion(null);
+                  flashNotice('Applied suggested visiting order.');
+                }}
               >
-                {isDownloadingPdf ? (
-                  <Loader2 size={16} className="pulse-indicator" style={{ animation: 'spin 1s linear infinite' }} />
-                ) : (
-                  <FileDown size={16} />
-                )}
-                <span>Export PDF</span>
+                Apply Order
               </button>
-
-              <button
-                className="btn-secondary"
-                onClick={handleCopyWhatsApp}
-                style={{ width: '100%', borderColor: isCopied ? 'var(--accent-emerald)' : 'var(--border-medium)' }}
-              >
-                {isCopied ? <Check size={16} color="var(--accent-emerald)" /> : <Share2 size={16} />}
-                <span>{isCopied ? 'Copied!' : 'Copy WhatsApp'}</span>
-              </button>
-            </div>
-
-            <button
-              className="btn-primary"
-              onClick={handleSaveTrip}
-              disabled={isSaving}
-              style={{ width: '100%', padding: '12px' }}
-            >
-              {isSaving ? (
-                <Loader2 size={18} className="pulse-indicator" style={{ animation: 'spin 1s linear infinite' }} />
-              ) : (
-                <BookmarkPlus size={18} />
-              )}
-              <span>Save One-Day Trip</span>
+            )}
+            <button type="button" className="btn-secondary" style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.76rem' }} onClick={() => setOptSuggestion(null)}>
+              Preserve Mine
             </button>
           </div>
         </div>
+      )}
+
+      <div className="grid-2col-calc">
+        {/* Left Column */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="card no-print">
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <Navigation size={16} color="var(--accent-gold)" />
+                <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Route &amp; Sightseeing Stops</h2>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.75rem' }}
+                disabled={isOptimizing || store.stops.length < 3}
+                onClick={handleSuggestOptimizedOrder}
+                title="Uses OSRM Table matrix to suggest a shorter order without changing your list"
+              >
+                {isOptimizing ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                <span>Suggest Order</span>
+              </button>
+            </div>
+
+            {store.stops.length === 0 ? (
+              <div className="card-inset" style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem', marginBottom: '12px' }}>
+                Add a starting location and destination below.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', marginBottom: '12px' }}>
+                {store.stops.map((stop, idx) => {
+                  const isStart = idx === 0;
+                  const isEnd = idx === store.stops.length - 1 && store.stops.length > 1;
+                  const roleLabel = isStart ? 'Start' : isEnd ? 'Final Destination' : `Sightseeing #${idx}`;
+                  return (
+                    <div
+                      key={stop.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '9px 10px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-surface-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                        <span
+                          style={{
+                            width: '24px',
+                            height: '24px',
+                            borderRadius: '50%',
+                            background: isStart ? 'var(--accent-gold)' : isEnd ? 'var(--accent-cyan)' : 'var(--bg-surface)',
+                            color: isStart || isEnd ? '#fff' : 'var(--text-heading)',
+                            border: '1px solid var(--border-medium)',
+                            fontSize: '0.73rem',
+                            fontWeight: 800,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.87rem', fontWeight: 700, color: 'var(--text-heading)', wordBreak: 'break-word' }}>{stop.name}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                            {roleLabel}
+                            {stop.lat == null ? ' • Manual KM required' : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '3px', flexShrink: 0 }}>
+                        <button type="button" className="btn-icon" disabled={idx === 0} onClick={() => { setOptSuggestion(null); store.reorderStops(idx, idx - 1); }} aria-label={`Move ${stop.name} up`}>
+                          <MoveUp size={13} />
+                        </button>
+                        <button type="button" className="btn-icon" disabled={idx === store.stops.length - 1} onClick={() => { setOptSuggestion(null); store.reorderStops(idx, idx + 1); }} aria-label={`Move ${stop.name} down`}>
+                          <MoveDown size={13} />
+                        </button>
+                        <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} onClick={() => setPendingRemoveStop(stop)} aria-label={`Remove ${stop.name}`}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <LocationInput inputId="oneday-add-stop" label="Add Location (City, Airport, Temple or Custom)" onSelectLocation={handleAddStop} />
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                marginTop: '12px',
+                padding: '9px 11px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--card-inner-bg)',
+                border: '1px solid var(--border-subtle)',
+                cursor: 'pointer',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Repeat size={15} color="var(--accent-gold)" />
+                <div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-heading)' }}>Return to starting location</div>
+                  <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                    {store.stops[0]?.name ? `Return leg back to ${store.stops[0].name}` : 'Round-trip calculation'}
+                  </div>
+                </div>
+              </div>
+              <input type="checkbox" checked={store.includeReturn} onChange={(e) => store.setIncludeReturn(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: 'var(--accent-gold)' }} />
+            </label>
+          </div>
+
+          {/* Route Sequence & Legs */}
+          <div className="card">
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Route Legs</h2>
+                {store.routeSource && <DistanceBadge source={store.routeSource} />}
+              </div>
+              <button type="button" className="btn-secondary no-print" style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.75rem' }} disabled={store.isCalculatingDistance || store.stops.length < 2} onClick={store.calculateDistances}>
+                <RefreshCw size={12} className={store.isCalculatingDistance ? 'spin' : undefined} />
+                <span>Recalculate</span>
+              </button>
+            </div>
+
+            {routeSequenceList.length > 0 && (
+              <div className="route-sequence" style={{ marginBottom: '12px' }}>
+                {routeSequenceList.map((st, idx) => (
+                  <React.Fragment key={`seq-${idx}`}>
+                    <span className="route-pill">{st.name}</span>
+                    {idx < routeSequenceList.length - 1 && <ArrowRight size={12} color="var(--text-muted)" />}
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+
+            {store.isCalculatingDistance ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div className="skeleton" style={{ width: '100%', height: '34px' }} />
+                <div className="skeleton" style={{ width: '92%', height: '34px' }} />
+                <div className="skeleton" style={{ width: '96%', height: '34px' }} />
+              </div>
+            ) : store.legs.length === 0 ? (
+              <p style={{ fontSize: '0.83rem', color: 'var(--text-muted)' }}>Add at least 2 stops to compute road distances.</p>
+            ) : (
+              <>
+                {/* Desktop Table */}
+                <div className="desktop-only-table data-table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Leg</th>
+                        <th>Distance</th>
+                        <th>Time</th>
+                        <th>Status</th>
+                        <th className="no-print">Manual KM</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {store.legs.map((leg, idx) => {
+                        const key = leg.leg_key || `${leg.from}::${leg.to}`;
+                        const draftVal = manualDrafts[key] !== undefined ? manualDrafts[key] : store.manualOverrides[key] ?? '';
+                        return (
+                          <tr key={`leg-${key}-${idx}`}>
+                            <td style={{ color: 'var(--text-muted)', fontWeight: 700 }}>{idx + 1}</td>
+                            <td style={{ fontWeight: 600 }}>
+                              {leg.from} → {leg.to}
+                              {!leg.success && leg.error && <div style={{ fontSize: '0.71rem', color: 'var(--accent-rose)', fontWeight: 400 }}>{leg.error}</div>}
+                            </td>
+                            <td className="tabular" style={{ fontWeight: 700, color: 'var(--text-gold)', whiteSpace: 'nowrap' }}>
+                              {leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : '—'}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
+                              {leg.success && leg.duration_min > 0 ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Clock size={11} /> ~{Math.round(leg.duration_min)}m</span> : '—'}
+                            </td>
+                            <td><DistanceBadge source={leg.source} error={leg.error} /></td>
+                            <td className="no-print">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                placeholder="Auto"
+                                className="input-field tabular"
+                                aria-label={`Manual km for ${leg.from} to ${leg.to}`}
+                                value={draftVal}
+                                onChange={(e) => setManualDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+                                onBlur={() => handleApplyManualKm(key)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') handleApplyManualKm(key); }}
+                                style={{ width: '76px', minHeight: '32px', padding: '4px 6px', fontSize: '0.78rem' }}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Stacked Cards (<= 640px) */}
+                <div className="mobile-only-cards">
+                  {store.legs.map((leg, idx) => {
+                    const key = leg.leg_key || `${leg.from}::${leg.to}`;
+                    const draftVal = manualDrafts[key] !== undefined ? manualDrafts[key] : store.manualOverrides[key] ?? '';
+                    return (
+                      <div key={`mleg-${key}-${idx}`} className="card-inset">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '6px', marginBottom: '4px' }}>
+                          <span style={{ fontWeight: 700, fontSize: '0.82rem' }}>{idx + 1}. {leg.from} → {leg.to}</span>
+                          <DistanceBadge source={leg.source} error={leg.error} />
+                        </div>
+                        {!leg.success && leg.error && (
+                          <div style={{ fontSize: '0.72rem', color: 'var(--accent-rose)', marginBottom: '4px' }}>{leg.error}</div>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>
+                            {leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}
+                            {leg.success && leg.duration_min > 0 ? ` (~${Math.round(leg.duration_min)}m)` : ''}
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            placeholder="Manual km"
+                            className="input-field tabular"
+                            value={draftVal}
+                            onChange={(e) => setManualDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+                            onBlur={() => handleApplyManualKm(key)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') handleApplyManualKm(key); }}
+                            style={{ width: '96px', minHeight: '32px', padding: '4px 7px', fontSize: '0.78rem' }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            <div className="card-inset" style={{ marginTop: '12px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                Total Distance {store.hasRoutingError ? '(Partial)' : ''}
+              </span>
+              <span className="tabular" style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-gold)' }}>
+                {store.totalKm.toFixed(2)} km
+                {store.totalDurationMin > 0 && (
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500, marginLeft: '6px' }}>
+                    (~{Math.floor(store.totalDurationMin / 60)}h {Math.round(store.totalDurationMin % 60)}m)
+                  </span>
+                )}
+              </span>
+            </div>
+          </div>
+
+          <CustomerInfoCard customer={store.customer} onChangeField={store.setCustomerField} showReturnDate={false} />
+        </div>
+
+        {/* Right Column */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <TariffPanel
+            config={tariffConfig}
+            onChangeConfig={store.setTariffOverrides}
+            onChangeMethod={store.setTariffMethodOverride}
+            onChangeLegacySubMethod={store.setLegacySubMethod}
+            onResetDefaults={store.resetTariffOverrides}
+            vehicleName={selectedVehicle?.name}
+            actualKm={store.totalKm}
+            additionalCharges={store.additionalCharges}
+            onChangeAdditionalCharges={store.setAdditionalCharges}
+          />
+
+          <div className="card-highlight">
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '12px' }}>
+              <div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Quotation Summary</div>
+                <div style={{ fontSize: '1.06rem', fontWeight: 800, color: 'var(--text-heading)' }}>{selectedVehicle?.name}</div>
+              </div>
+              <MethodBadge tariffMethod={calc.tariff_method} legacyAppliedMethod={calc.legacy_applied_method} isManualOverride={calc.is_manual_override} />
+            </div>
+
+            {store.hasRoutingError && (
+              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>Some legs failed to route. Amount below includes only resolved legs.</span>
+              </div>
+            )}
+
+            {/* Structured Step-by-Step Calculation Explanation (Section 4F) */}
+            <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', marginBottom: '12px' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '2px' }}>
+                Calculation Breakdown
+              </div>
+              {calc.explanation_lines.map((line, i) => (
+                <div
+                  key={`exp-${i}`}
+                  className="tabular"
+                  style={{
+                    color: i === calc.explanation_lines.length - 1 ? 'var(--text-heading)' : 'var(--text-secondary)',
+                    fontWeight: i === calc.explanation_lines.length - 1 ? 700 : 400,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {line}
+                </div>
+              ))}
+              <div style={{ height: '1px', background: 'var(--border-subtle)', margin: '4px 0' }} />
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>{calc.method_explanation}</div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--accent-gold-subtle)',
+                border: '1px solid var(--accent-gold-border)',
+                marginBottom: '12px',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>FINAL ESTIMATED AMOUNT</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Exact integer-paise calculation</div>
+              </div>
+              <div className="tabular" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-heading)', fontFamily: 'var(--font-heading)' }}>
+                ₹{formatINR(calc.final_amount)}
+              </div>
+            </div>
+
+            <div className="print-only" style={{ fontSize: '8pt', color: '#475569' }}>
+              <strong>Terms:</strong> {company.terms}
+            </div>
+
+            <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button type="button" className="btn-primary" style={{ width: '100%' }} onClick={handleSaveToHistory}>
+                <BookmarkPlus size={15} /> Save to Session History
+              </button>
+              <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={() => setShowPreview(true)}>
+                <Eye size={15} /> Preview Quotation
+              </button>
+              <div className="grid-form-2">
+                <button type="button" className="btn-secondary" onClick={handleDownloadPdf} disabled={isDownloadingPdf}>
+                  {isDownloadingPdf ? <Loader2 size={14} className="spin" /> : <FileDown size={14} />}
+                  Download PDF
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => window.print()}>
+                  <Printer size={14} /> Print
+                </button>
+                <button type="button" className="btn-secondary" onClick={handleCopyWhatsApp}>
+                  {isCopied ? <Check size={14} color="var(--accent-emerald)" /> : <Copy size={14} />}
+                  {isCopied ? 'Copied!' : 'Copy WhatsApp'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={handleOpenWhatsApp}>
+                  <MessageCircle size={14} color="var(--accent-emerald)" /> WhatsApp
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
+
+      <QuotationPreviewModal
+        open={showPreview}
+        payload={buildExportPayload()}
+        onClose={() => setShowPreview(false)}
+        onDownloadPdf={handleDownloadPdf}
+        onPrint={() => window.print()}
+        onCopyWhatsApp={handleCopyWhatsApp}
+        onOpenWhatsApp={handleOpenWhatsApp}
+        isDownloadingPdf={isDownloadingPdf}
+        isCopied={isCopied}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingRemoveStop)}
+        title="Remove Stop"
+        message={`Remove "${pendingRemoveStop?.name}" from this route?`}
+        confirmLabel="Remove"
+        onCancel={() => setPendingRemoveStop(null)}
+        onConfirm={() => {
+          if (pendingRemoveStop) store.removeStop(pendingRemoveStop.id);
+          setPendingRemoveStop(null);
+          setOptSuggestion(null);
+        }}
+      />
     </div>
   );
 }

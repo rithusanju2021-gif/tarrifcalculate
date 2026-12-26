@@ -1,712 +1,565 @@
 import React, { useEffect, useState } from 'react';
-import { useMultiDayStore } from '../../store/useMultiDayStore';
-import { useVehicleStore } from '../../store/useVehicleStore';
-import { useSavedTripsStore } from '../../store/useSavedTripsStore';
-import LocationInput from '../shared/LocationInput';
-import TariffPanel from '../shared/TariffPanel';
-import DistanceBadge from '../shared/DistanceBadge';
-import MethodBadge from '../shared/MethodBadge';
 import {
-  CalendarDays,
   Plus,
+  Copy,
   Trash2,
   Car,
-  MapPin,
-  Clock,
-  ArrowRight,
   MoveUp,
   MoveDown,
+  ArrowLeft,
+  ArrowRight,
   BedDouble,
   FileDown,
-  Share2,
+  Printer,
+  MessageCircle,
   BookmarkPlus,
   Check,
-  ChevronRight,
   Loader2,
-  Sparkles
+  List,
+  RefreshCw,
+  AlertCircle,
+  Repeat,
+  Eye,
 } from 'lucide-react';
-import apiClient from '../../api/client';
+import { useMultiDayStore } from '../../store/useMultiDayStore';
+import { useVehicleStore } from '../../store/useVehicleStore';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { useSessionHistoryStore } from '../../store/useSessionHistoryStore';
+import LocationInput from '../shared/LocationInput';
+import TariffPanel from '../shared/TariffPanel';
+import CustomerInfoCard from '../shared/CustomerInfoCard';
+import PrintableQuotationHeader from '../shared/PrintableQuotationHeader';
+import QuotationPreviewModal from '../shared/QuotationPreviewModal';
+import DistanceBadge from '../shared/DistanceBadge';
+import ConfirmModal from '../shared/ConfirmModal';
+import {
+  downloadQuotationPdf,
+  formatINR,
+  getWhatsAppText,
+  openWhatsAppShare,
+} from '../../utils/exports';
 
 export default function MultiDayCalculator() {
-  const {
-    tourName,
-    setTourName,
-    days,
-    activeDayIndex,
-    setActiveDayIndex,
-    addDay,
-    removeDay,
-    updateDayProperty,
-    addStopToDay,
-    removeStopFromDay,
-    reorderStopsInDay,
-    setManualKmForDayStop,
-    setDayTariff,
-    setDayPricingMethod,
-    calculateDayDistances,
-    calculateAllDaysDistances,
-    getTourTotals,
-    isCalculating,
-  } = useMultiDayStore();
-
-  const { vehicles, selectedVehicleId, selectVehicle, getSelectedVehicle } = useVehicleStore();
-  const { saveMultiDayTour } = useSavedTripsStore();
+  const store = useMultiDayStore();
+  const { vehicles, selectVehicle, getSelectedVehicle } = useVehicleStore();
+  const company = useSettingsStore((s) => s.company);
+  const addHistoryEntry = useSessionHistoryStore((s) => s.addEntry);
 
   const selectedVehicle = getSelectedVehicle();
-  const [isCopied, setIsCopied] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-  const [saveSuccessMessage, setSaveSuccessMessage] = useState('');
+  const activeVehicles = vehicles.filter((v) => v.is_active);
+  const tourTotals = store.getTourTotals(selectedVehicle?.tariff);
 
-  // Calculate distances for all days on mount if uncalculated
+  const currentDay = store.days[store.activeDayIndex] || store.days[0];
+  const currentDayCalc = tourTotals.days[store.activeDayIndex] || tourTotals.days[0];
+
+  const [viewItinerary, setViewItinerary] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
+  const [pendingRemoveDayIdx, setPendingRemoveDayIdx] = useState(null);
+  const [manualDrafts, setManualDrafts] = useState({});
+  const [showPreview, setShowPreview] = useState(false);
+
   useEffect(() => {
-    if (days.some(d => d.actual_km === 0 && d.stops.length >= 2)) {
-      calculateAllDaysDistances();
+    if (store.days.some((d) => d.legs.length === 0 && d.stops.length >= 2)) {
+      store.calculateAllDaysDistances();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const tourTotals = getTourTotals(selectedVehicle?.tariff);
-  const currentDay = days[activeDayIndex] || days[0];
-  const currentDayCalc = tourTotals.days[activeDayIndex] || tourTotals.days[0];
+  const flashNotice = (msg) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 3200);
+  };
+
+  const buildExportPayload = () => ({
+    title: store.tourName.trim() || 'Multi-Day Tour Quotation',
+    vehicle_name: selectedVehicle?.name || 'Tourist Vehicle',
+    vehicle_type: selectedVehicle?.vehicle_type || '',
+    seating_capacity: selectedVehicle?.seating_capacity || null,
+    is_multiday: true,
+    total_km: tourTotals.total_distance_km,
+    total_cost: tourTotals.final_amount,
+    customer: {
+      ...store.customer,
+      passengers: store.customer.passengers ? parseInt(store.customer.passengers, 10) || null : null,
+    },
+    company,
+    details: {
+      days: tourTotals.days,
+      summary: {
+        days_count: tourTotals.days_count,
+        chargeable_days: tourTotals.chargeable_days,
+        total_distance_km: tourTotals.total_distance_km,
+        included_distance_km: tourTotals.included_distance_km,
+        extra_distance_km: tourTotals.extra_distance_km,
+        base_rental: tourTotals.base_rental,
+        extra_km_charge: tourTotals.extra_km_charge,
+        driver_bata_total: tourTotals.driver_bata_total,
+        additional_charges_total: tourTotals.additional_charges_total,
+      },
+    },
+  });
 
   const handleCopyWhatsApp = async () => {
-    const payload = {
-      title: tourName,
-      vehicle_name: selectedVehicle?.name || 'Tourist Vehicle',
-      total_km: tourTotals.total_tour_km,
-      total_cost: tourTotals.total_tour_cost,
-      is_multiday: true,
-      details: {
-        days: tourTotals.days,
-      }
-    };
-
+    const text = await getWhatsAppText(buildExportPayload());
     try {
-      const res = await apiClient.post('/exports/whatsapp/', payload);
-      if (res.data && res.data.text) {
-        await navigator.clipboard.writeText(res.data.text);
-        setIsCopied(true);
-        setTimeout(() => setIsCopied(false), 2500);
-      }
-    } catch (e) {
-      // Fallback
-      let text = `*RITHISH TOURS & TRAVELS*\n*Tour:* ${tourName}\n*Vehicle:* ${selectedVehicle?.name}\n*Total Distance:* ${tourTotals.total_tour_km} km\n*Grand Total:* ₹${tourTotals.total_tour_cost.toFixed(2)}`;
       await navigator.clipboard.writeText(text);
       setIsCopied(true);
+      flashNotice('Multi-day WhatsApp quotation copied!');
       setTimeout(() => setIsCopied(false), 2500);
+    } catch {
+      flashNotice('Clipboard blocked — use Open WhatsApp.');
     }
   };
 
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
-    const payload = {
-      title: tourName,
-      vehicle_name: selectedVehicle?.name || 'Tourist Vehicle',
-      total_km: tourTotals.total_tour_km,
-      total_cost: tourTotals.total_tour_cost,
-      is_multiday: true,
-      details: {
-        days: tourTotals.days,
-      }
-    };
-
     try {
-      const res = await apiClient.post('/exports/pdf/', payload, { responseType: 'blob' });
-      const blob = new Blob([res.data], { type: 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `RTT_${tourName.replace(/\s+/g, '_')}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch (e) {
-      alert('PDF generation server request failed. Please check backend connection.');
+      const res = await downloadQuotationPdf(buildExportPayload());
+      flashNotice(res.source === 'backend' ? 'Multi-day PDF downloaded (ReportLab).' : 'Multi-day PDF downloaded (fallback).');
     } finally {
       setIsDownloadingPdf(false);
     }
   };
 
-  const handleSaveTour = async () => {
-    setIsSaving(true);
-    const tourData = {
-      name: tourName,
-      vehicle_name: selectedVehicle?.name || '',
-      vehicle_id: selectedVehicleId,
-      total_km: tourTotals.total_tour_km,
-      total_cost: tourTotals.total_tour_cost,
-      days_count: days.length,
-      days_data: tourTotals.days,
-    };
-
-    await saveMultiDayTour(tourData);
-    setIsSaving(false);
-    setSaveSuccessMessage('Multi-Day Tour Quotation saved successfully!');
-    setTimeout(() => setSaveSuccessMessage(''), 3000);
+  const handleSaveToHistory = () => {
+    addHistoryEntry({
+      type: 'multiday',
+      title: store.tourName.trim() || 'Multi-Day Tour',
+      vehicleId: selectedVehicle?.id,
+      vehicleName: selectedVehicle?.name || 'Tourist Vehicle',
+      totalKm: tourTotals.total_distance_km,
+      totalCost: tourTotals.final_amount,
+      daysCount: tourTotals.days_count,
+      methodLabel: `${tourTotals.days_count} Days Package`,
+      hasRoutingError: store.days.some((d) => d.hasRoutingError),
+      snapshot: {
+        title: store.tourName.trim(),
+        days: store.days,
+        minBillingDaysOverride: store.minBillingDaysOverride,
+        packageAdditionalCharges: store.packageAdditionalCharges,
+        customer: store.customer,
+      },
+      exportPayload: buildExportPayload(),
+    });
+    flashNotice('Multi-day tour saved to Session History.');
   };
 
+  const dayConfig = currentDayCalc
+    ? {
+        tariff_method: currentDayCalc.tariff_method,
+        day_rent: currentDayCalc.day_rent_per_day,
+        included_km: currentDayCalc.included_km_per_day,
+        extra_km_rate: currentDayCalc.extra_km_rate,
+        km_rate: currentDayCalc.km_rate,
+        min_km_per_day: currentDayCalc.min_km_per_day,
+        fuel_cost_per_km: currentDayCalc.fuel_cost_per_km,
+        driver_bata: currentDayCalc.driver_bata_per_day,
+        min_billing_days: 1,
+        legacy_sub_method: currentDay?.legacySubMethod ?? null,
+      }
+    : {};
+
+  const applyManualKm = (legKey) => {
+    const draftKey = `${currentDay.id}:${legKey}`;
+    const raw = manualDrafts[draftKey];
+    if (raw === undefined) return;
+    store.setManualLegKmForDay(store.activeDayIndex, legKey, raw);
+  };
+
+  const hasAnyError = store.days.some((d) => d.hasRoutingError);
+
   return (
-    <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '20px 14px' }}>
-      {/* Top Banner */}
-      <div style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '14px',
-        marginBottom: '20px',
-      }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="badge" style={{ background: 'var(--accent-purple-subtle)', color: '#c4b5fd', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
-              MULTI-DAY TOUR PLANNER
-            </span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>South India Itinerary &amp; Package Costing</span>
+    <div className="page-wrapper">
+      <PrintableQuotationHeader
+        title={store.tourName}
+        vehicleName={`${selectedVehicle?.name || 'Tourist Vehicle'} (${selectedVehicle?.seating_capacity || '-'} Seater)`}
+        customer={store.customer}
+        tourType={`Multi-Day Tour (${store.days.length} Days)`}
+      />
+
+      <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
+        <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+            <span className="badge badge-purple">Multi-Day Tour Planner</span>
+            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>TN • KL • KA • AP • TS • PY</span>
           </div>
-          <input
-            type="text"
-            value={tourName}
-            onChange={(e) => setTourName(e.target.value)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              borderBottom: '1px solid var(--border-medium)',
-              color: 'var(--text-heading)',
-              fontSize: '1.4rem',
-              fontWeight: '800',
-              fontFamily: 'var(--font-heading)',
-              padding: '4px 0',
-              width: '100%',
-              maxWidth: '580px',
-            }}
-            placeholder="Tour Package Title"
-          />
+          <label className="label-text" htmlFor="multiday-title">Tour Package Title</label>
+          <input id="multiday-title" type="text" className="input-field" value={store.tourName} onChange={(e) => store.setTourName(e.target.value)} style={{ fontWeight: 700 }} />
         </div>
 
-        {/* Vehicle Selection Header */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          background: 'var(--bg-surface)',
-          padding: '8px 14px',
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--border-medium)',
-        }}>
-          <Car size={18} color="var(--accent-gold)" />
-          <div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Vehicle For Tour:</div>
-            <select
-              value={selectedVehicleId}
-              onChange={(e) => selectVehicle(parseInt(e.target.value, 10))}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-primary)',
-                fontWeight: '700',
-                fontSize: '0.95rem',
-                cursor: 'pointer',
-              }}
-            >
-              {vehicles.filter(v => v.is_active).map((v) => (
-                <option key={v.id} value={v.id} style={{ background: 'var(--bg-surface-elevated)', color: 'var(--text-primary)' }}>
-                  {v.name} ({v.seating_capacity} Seater)
-                </option>
+        <div style={{ flex: '0 1 260px', width: '100%' }}>
+          <label className="label-text" htmlFor="multiday-vehicle">Vehicle for Tour</label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+            <Car size={17} color="var(--accent-gold)" />
+            <select id="multiday-vehicle" className="input-field" value={selectedVehicle?.id || ''} onChange={(e) => selectVehicle(e.target.value)} style={{ fontWeight: 600 }}>
+              {activeVehicles.map((v) => (
+                <option key={v.id} value={v.id}>{v.name} ({v.seating_capacity} Seater {v.vehicle_type})</option>
               ))}
             </select>
           </div>
         </div>
       </div>
 
-      {saveSuccessMessage && (
-        <div style={{
-          background: 'var(--accent-emerald-subtle)',
-          color: '#34d399',
-          border: '1px solid rgba(16, 185, 129, 0.4)',
-          padding: '10px 16px',
-          borderRadius: 'var(--radius-md)',
-          marginBottom: '16px',
-          fontSize: '0.88rem',
-          fontWeight: '600',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-        }}>
-          <Check size={18} />
-          <span>{saveSuccessMessage}</span>
+      {notice && <div className="alert-bar alert-success no-print" role="status"><Check size={16} /> <span>{notice}</span></div>}
+      {hasAnyError && (
+        <div className="alert-bar alert-warn no-print" role="alert">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>One or more days contain unresolved routing legs. Enter manual KM or click Recalculate.</span>
         </div>
       )}
 
-      {/* Day Tabs Carousel */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        overflowX: 'auto',
-        paddingBottom: '12px',
-        marginBottom: '16px',
-        scrollbarWidth: 'none',
-      }}>
-        {days.map((day, idx) => {
-          const isActive = idx === activeDayIndex;
-          const dayCalc = tourTotals.days[idx];
-
+      {/* Day Tabs */}
+      <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '7px', overflowX: 'auto', paddingBottom: '10px', marginBottom: '12px' }}>
+        {store.days.map((day, idx) => {
+          const active = !viewItinerary && idx === store.activeDayIndex;
+          const dc = tourTotals.days[idx];
           return (
             <button
-              key={`day-tab-${idx}`}
-              onClick={() => setActiveDayIndex(idx)}
+              key={day.id}
+              type="button"
+              onClick={() => { setViewItinerary(false); store.setActiveDayIndex(idx); }}
               style={{
-                padding: '10px 16px',
+                padding: '7px 12px',
                 borderRadius: 'var(--radius-md)',
-                background: isActive ? 'var(--bg-surface-elevated)' : 'var(--bg-surface)',
-                border: isActive ? '1px solid var(--accent-gold)' : '1px solid var(--border-subtle)',
-                color: isActive ? '#fff' : 'var(--text-secondary)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
+                background: active ? 'var(--accent-gold-subtle)' : 'var(--bg-surface)',
+                border: active ? '1.5px solid var(--accent-gold)' : '1px solid var(--border-subtle)',
+                textAlign: 'left',
                 whiteSpace: 'nowrap',
                 flexShrink: 0,
-                boxShadow: isActive ? 'var(--shadow-gold)' : 'none',
               }}
             >
-              <div style={{
-                width: '24px',
-                height: '24px',
-                borderRadius: '50%',
-                background: isActive ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.08)',
-                color: isActive ? '#000' : 'var(--text-muted)',
-                fontSize: '0.75rem',
-                fontWeight: '800',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}>
-                {idx + 1}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', fontWeight: 700, color: active ? 'var(--text-gold)' : 'var(--text-heading)' }}>
+                <span>Day {idx + 1}</span>
+                {day.routeSource && <DistanceBadge source={day.routeSource} />}
               </div>
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '0.85rem', fontWeight: '700' }}>Day {idx + 1}</div>
-                <div style={{ fontSize: '0.72rem', color: isActive ? 'var(--text-gold)' : 'var(--text-muted)' }}>
-                  {dayCalc ? `${dayCalc.actual_km.toFixed(1)} km • ₹${dayCalc.total_cost.toLocaleString('en-IN')}` : '0 km'}
-                </div>
+              <div className="tabular" style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>
+                {dc ? `${dc.total_distance_km.toFixed(0)} km • ₹${formatINR(dc.final_amount)}` : '0 km'}
               </div>
             </button>
           );
         })}
 
-        <button
-          onClick={addDay}
-          className="btn-secondary"
-          style={{ padding: '10px 16px', borderRadius: 'var(--radius-md)', whiteSpace: 'nowrap', flexShrink: 0 }}
-        >
-          <Plus size={16} />
-          <span>Add Day</span>
+        <button type="button" className="btn-secondary" style={{ flexShrink: 0 }} onClick={store.addDay}>
+          <Plus size={14} /> Add Day
+        </button>
+        <button type="button" className={viewItinerary ? 'btn-primary' : 'btn-secondary'} style={{ flexShrink: 0 }} onClick={() => setViewItinerary((v) => !v)}>
+          <List size={14} /> Full Itinerary
         </button>
       </div>
 
-      {/* Main Grid for Active Day */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-        gap: '20px',
-      }}>
-        {/* Left: Active Day Itinerary & Stops */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="glass-panel" style={{ padding: '16px' }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '14px',
-              paddingBottom: '10px',
-              borderBottom: '1px solid var(--border-subtle)',
-            }}>
-              <div>
-                <span className="badge badge-cached" style={{ marginBottom: '4px' }}>
-                  DAY {activeDayIndex + 1} OF {days.length}
-                </span>
-                <input
-                  type="text"
-                  value={currentDay.title}
-                  onChange={(e) => updateDayProperty(activeDayIndex, 'title', e.target.value)}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    borderBottom: '1px dashed var(--border-medium)',
-                    color: 'var(--text-heading)',
-                    fontSize: '1.1rem',
-                    fontWeight: '700',
-                    width: '100%',
-                    padding: '2px 0',
-                  }}
-                  placeholder="Day Title / Route Summary"
-                />
-              </div>
-
-              {days.length > 1 && (
-                <button
-                  onClick={() => removeDay(activeDayIndex)}
-                  style={{
-                    color: '#fda4af',
-                    background: 'var(--accent-rose-subtle)',
-                    padding: '6px 10px',
-                    borderRadius: 'var(--radius-md)',
-                    fontSize: '0.75rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                  title="Delete this tour day"
-                >
-                  <Trash2 size={14} />
-                  <span>Remove Day</span>
-                </button>
-              )}
-            </div>
-
-            {/* Overnight Halt Location */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              background: 'var(--bg-surface-elevated)',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-subtle)',
-              marginBottom: '16px',
-            }}>
-              <BedDouble size={18} color="var(--accent-gold)" />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  Overnight Halt / Stay Location:
+      {/* Full Itinerary */}
+      {viewItinerary && (
+        <div className="card" style={{ marginBottom: '16px' }}>
+          <h2 style={{ fontSize: '1.02rem', fontWeight: 800, marginBottom: '10px' }}>Complete Day-Wise Itinerary ({store.days.length} Days)</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {tourTotals.days.map((d, idx) => (
+              <div key={`full-${idx}`} className="card-inset">
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span className="badge badge-gold">Day {d.day_number}</span>
+                    {d.routeSource && <DistanceBadge source={d.routeSource} />}
+                    <strong style={{ color: 'var(--text-heading)' }}>{d.title}</strong>
+                  </div>
+                  <strong className="tabular" style={{ color: 'var(--text-heading)' }}>
+                    {d.total_distance_km.toFixed(1)} km • ₹{formatINR(d.final_amount)}
+                  </strong>
                 </div>
-                <input
-                  type="text"
-                  value={currentDay.overnight_halt}
-                  onChange={(e) => updateDayProperty(activeDayIndex, 'overnight_halt', e.target.value)}
-                  placeholder="e.g. Pondicherry, Thanjavur, Madurai, Munnar..."
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--text-primary)',
-                    fontWeight: '600',
-                    fontSize: '0.92rem',
-                    width: '100%',
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Stops in this day */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
-              <div className="label-text">Sightseeing Stops for Day {activeDayIndex + 1}</div>
-              {currentDay.stops.map((stop, sIdx) => (
-                <div
-                  key={stop.id}
-                  style={{
-                    background: 'var(--bg-surface-elevated)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: '10px 12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div style={{
-                      width: '24px',
-                      height: '24px',
-                      borderRadius: '50%',
-                      background: sIdx === 0 ? 'var(--accent-gold)' : 'var(--bg-surface-hover)',
-                      color: sIdx === 0 ? '#000' : '#fff',
-                      fontSize: '0.72rem',
-                      fontWeight: '800',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}>
-                      {sIdx + 1}
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.88rem', fontWeight: '600' }}>{stop.name}</div>
-                      {sIdx > 0 && (
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                          Manual override (km):{' '}
-                          <input
-                            type="number"
-                            step="0.5"
-                            min="0"
-                            value={stop.manual_km ?? ''}
-                            onChange={(e) => setManualKmForDayStop(activeDayIndex, sIdx, e.target.value)}
-                            placeholder="Auto"
-                            style={{
-                              width: '65px',
-                              padding: '2px 4px',
-                              background: 'var(--bg-surface)',
-                              border: '1px solid var(--border-medium)',
-                              borderRadius: '4px',
-                              color: 'var(--accent-cyan)',
-                              fontSize: '0.72rem',
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    {sIdx > 0 && (
-                      <button onClick={() => reorderStopsInDay(activeDayIndex, sIdx, sIdx - 1)} style={{ color: 'var(--text-muted)', padding: '4px' }}>
-                        <MoveUp size={14} />
-                      </button>
-                    )}
-                    {sIdx < currentDay.stops.length - 1 && (
-                      <button onClick={() => reorderStopsInDay(activeDayIndex, sIdx, sIdx + 1)} style={{ color: 'var(--text-muted)', padding: '4px' }}>
-                        <MoveDown size={14} />
-                      </button>
-                    )}
-                    {currentDay.stops.length > 1 && (
-                      <button onClick={() => removeStopFromDay(activeDayIndex, stop.id)} style={{ color: '#fda4af', padding: '4px' }}>
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
+                <div className="route-sequence" style={{ background: 'var(--bg-surface)', marginBottom: '5px' }}>
+                  {(d.stops || []).map((st, sIdx) => (
+                    <React.Fragment key={`${st.id}-${sIdx}`}>
+                      <span className="route-pill">{st.name}</span>
+                      {sIdx < d.stops.length - 1 && <ArrowRight size={11} color="var(--text-muted)" />}
+                    </React.Fragment>
+                  ))}
+                  {d.includeReturn && d.stops?.length >= 2 && (
+                    <>
+                      <ArrowRight size={11} color="var(--text-muted)" />
+                      <span className="route-pill">{d.stops[0].name}</span>
+                    </>
+                  )}
                 </div>
-              ))}
-            </div>
-
-            {/* Add Stop Input */}
-            <div>
-              <label className="label-text">Add Destination / Stop to Day {activeDayIndex + 1}</label>
-              <LocationInput
-                onSelectLocation={(loc) => addStopToDay(activeDayIndex, loc)}
-                placeholder="Search sightseeing destination..."
-              />
-            </div>
-          </div>
-
-          {/* Active Day Road Legs Table */}
-          <div className="glass-panel" style={{ padding: '16px' }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '10px',
-              paddingBottom: '8px',
-              borderBottom: '1px solid var(--border-subtle)',
-            }}>
-              <h4 style={{ fontSize: '0.92rem', fontWeight: '700' }}>Day {activeDayIndex + 1} Road Distance Legs</h4>
-              <button
-                onClick={() => calculateDayDistances(activeDayIndex)}
-                style={{ fontSize: '0.74rem', color: 'var(--accent-gold)' }}
-              >
-                Recalculate Day {activeDayIndex + 1}
-              </button>
-            </div>
-
-            {currentDay.legs.length === 0 ? (
-              <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                Add 2 or more stops for Day {activeDayIndex + 1} to calculate actual road distance.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {currentDay.legs.map((leg, idx) => (
-                  <div
-                    key={`dleg-${idx}`}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.02)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '8px 12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      fontSize: '0.84rem',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontWeight: '600' }}>{leg.from}</span>
-                      <ArrowRight size={13} color="var(--text-muted)" />
-                      <span style={{ fontWeight: '600' }}>{leg.to}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontWeight: '700', color: 'var(--text-gold)' }}>{leg.distance_km} km</span>
-                      <DistanceBadge source={leg.source} />
-                    </div>
-                  </div>
-                ))}
-
-                <div style={{
-                  padding: '10px',
-                  background: 'var(--bg-surface-elevated)',
-                  borderRadius: 'var(--radius-md)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  marginTop: '8px',
-                }}>
-                  <span style={{ fontSize: '0.85rem', fontWeight: '700' }}>Day {activeDayIndex + 1} Total Distance:</span>
-                  <span style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-gold)' }}>
-                    {currentDay.actual_km.toFixed(2)} km
-                  </span>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  <strong>Halt:</strong> {d.overnight_halt || '—'} | <strong>Formula:</strong> {d.formula}
                 </div>
               </div>
-            )}
+            ))}
           </div>
         </div>
+      )}
 
-        {/* Right: Tariff & Full Tour Grand Summary */}
+      {/* Editor Grid */}
+      <div className="grid-2col-calc">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Day Tariff Configuration */}
+          <div className="card no-print">
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span className="badge badge-purple">Day {store.activeDayIndex + 1} of {store.days.length}</span>
+                {currentDay.routeSource && <DistanceBadge source={currentDay.routeSource} />}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                <button type="button" className="btn-icon" disabled={store.activeDayIndex === 0} onClick={() => store.reorderDay(store.activeDayIndex, store.activeDayIndex - 1)} title="Move day earlier" aria-label="Move day earlier">
+                  <ArrowLeft size={14} />
+                </button>
+                <button type="button" className="btn-icon" disabled={store.activeDayIndex === store.days.length - 1} onClick={() => store.reorderDay(store.activeDayIndex, store.activeDayIndex + 1)} title="Move day later" aria-label="Move day later">
+                  <ArrowRight size={14} />
+                </button>
+                <button type="button" className="btn-secondary" style={{ minHeight: '34px', padding: '4px 9px', fontSize: '0.75rem' }} onClick={() => { store.copyDay(store.activeDayIndex); flashNotice(`Duplicated Day ${store.activeDayIndex + 1}.`); }}>
+                  <Copy size={12} /> Duplicate
+                </button>
+                {store.days.length > 1 && (
+                  <button type="button" className="btn-danger" style={{ minHeight: '34px', padding: '4px 9px', fontSize: '0.75rem' }} onClick={() => setPendingRemoveDayIdx(store.activeDayIndex)}>
+                    <Trash2 size={12} /> Delete
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '11px' }}>
+              <label className="label-text">Day Title</label>
+              <input type="text" className="input-field" value={currentDay.title} onChange={(e) => store.updateDayProperty(store.activeDayIndex, 'title', e.target.value)} style={{ fontWeight: 600 }} />
+            </div>
+
+            <div className="card-inset" style={{ marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
+                <BedDouble size={15} color="var(--accent-gold)" />
+                <label className="label-text" style={{ marginBottom: 0 }}>Overnight Halt</label>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
+                <input type="text" className="input-field" style={{ flex: '1 1 180px' }} value={currentDay.overnight_halt} onChange={(e) => store.updateDayProperty(store.activeDayIndex, 'overnight_halt', e.target.value)} placeholder="e.g. Munnar, Mysuru, Madurai..." />
+                {store.activeDayIndex < store.days.length - 1 && (
+                  <button type="button" className="btn-secondary" style={{ fontSize: '0.74rem', padding: '6px 10px' }} onClick={() => { if (store.syncNextDayStartFromHalt(store.activeDayIndex)) flashNotice(`Synced halt to Day ${store.activeDayIndex + 2} start.`); }}>
+                    Sync → Day {store.activeDayIndex + 2}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '12px' }}>
+              <div className="label-text">Day {store.activeDayIndex + 1} Stops</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {currentDay.stops.map((stop, sIdx) => {
+                  const isStart = sIdx === 0;
+                  const isEnd = sIdx === currentDay.stops.length - 1 && currentDay.stops.length > 1;
+                  return (
+                    <div key={stop.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <span style={{ width: '22px', height: '22px', borderRadius: '50%', background: isStart ? 'var(--accent-gold)' : isEnd ? 'var(--accent-cyan)' : 'var(--bg-surface)', color: isStart || isEnd ? '#fff' : 'var(--text-heading)', border: '1px solid var(--border-medium)', fontSize: '0.71rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                          {sIdx + 1}
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 600, wordBreak: 'break-word' }}>{stop.name}</div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                            {isStart ? 'Starting Location' : isEnd ? 'Final Destination' : `Sightseeing #${sIdx}`}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '3px', flexShrink: 0 }}>
+                        <button type="button" className="btn-icon" disabled={sIdx === 0} onClick={() => store.reorderStopsInDay(store.activeDayIndex, sIdx, sIdx - 1)} aria-label="Move stop up"><MoveUp size={13} /></button>
+                        <button type="button" className="btn-icon" disabled={sIdx === currentDay.stops.length - 1} onClick={() => store.reorderStopsInDay(store.activeDayIndex, sIdx, sIdx + 1)} aria-label="Move stop down"><MoveDown size={13} /></button>
+                        <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} onClick={() => store.removeStopFromDay(store.activeDayIndex, stop.id)} aria-label="Remove stop"><Trash2 size={13} /></button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <LocationInput inputId={`multiday-add-stop-${store.activeDayIndex}`} label={`Add Destination to Day ${store.activeDayIndex + 1}`} onSelectLocation={(loc) => store.addStopToDay(store.activeDayIndex, loc)} />
+
+            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '11px', padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--card-inner-bg)', border: '1px solid var(--border-subtle)', fontSize: '0.81rem', cursor: 'pointer' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                <Repeat size={14} color="var(--accent-gold)" /> Return to Day {store.activeDayIndex + 1} start
+              </span>
+              <input type="checkbox" checked={Boolean(currentDay.includeReturn)} onChange={(e) => store.updateDayProperty(store.activeDayIndex, 'includeReturn', e.target.checked)} style={{ width: '16px', height: '16px', accentColor: 'var(--accent-gold)' }} />
+            </label>
+          </div>
+
+          <div className="card no-print">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <h3 style={{ fontSize: '0.94rem', fontWeight: 700 }}>Day {store.activeDayIndex + 1} Route Legs</h3>
+              <button type="button" className="btn-secondary" style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.74rem' }} disabled={store.isCalculating} onClick={() => store.calculateDayDistances(store.activeDayIndex)}>
+                <RefreshCw size={12} className={store.isCalculating ? 'spin' : undefined} /> Recalculate
+              </button>
+            </div>
+            {store.isCalculating ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                <div className="skeleton" style={{ height: '32px' }} />
+                <div className="skeleton" style={{ height: '32px', width: '90%' }} />
+              </div>
+            ) : currentDay.legs.length === 0 ? (
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Add at least 2 stops for Day {store.activeDayIndex + 1} to calculate distances.</p>
+            ) : (
+              <>
+                <div className="desktop-only-table data-table-wrap">
+                  <table className="data-table">
+                    <thead><tr><th>Leg</th><th>Distance</th><th>Status</th><th>Manual KM</th></tr></thead>
+                    <tbody>
+                      {currentDay.legs.map((leg, idx) => {
+                        const key = leg.leg_key || `${leg.from}::${leg.to}`;
+                        const draftKey = `${currentDay.id}:${key}`;
+                        const val = manualDrafts[draftKey] !== undefined ? manualDrafts[draftKey] : currentDay.manualOverrides?.[key] ?? '';
+                        return (
+                          <tr key={`${draftKey}-${idx}`}>
+                            <td style={{ fontWeight: 600 }}>{leg.from} → {leg.to}</td>
+                            <td className="tabular" style={{ fontWeight: 700, color: 'var(--text-gold)' }}>{leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : '—'}</td>
+                            <td><DistanceBadge source={leg.source} error={leg.error} /></td>
+                            <td><input type="number" min="0" step="0.5" placeholder="Auto" className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '74px', minHeight: '30px', padding: '3px 6px', fontSize: '0.76rem' }} /></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mobile-only-cards">
+                  {currentDay.legs.map((leg, idx) => {
+                    const key = leg.leg_key || `${leg.from}::${leg.to}`;
+                    const draftKey = `${currentDay.id}:${key}`;
+                    const val = manualDrafts[draftKey] !== undefined ? manualDrafts[draftKey] : currentDay.manualOverrides?.[key] ?? '';
+                    return (
+                      <div key={`md-${draftKey}-${idx}`} className="card-inset">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', marginBottom: '4px' }}>
+                          <span style={{ fontWeight: 700, fontSize: '0.8rem' }}>{leg.from} → {leg.to}</span>
+                          <DistanceBadge source={leg.source} error={leg.error} />
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>{leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}</span>
+                          <input type="number" min="0" step="0.5" placeholder="Manual km" className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '92px', minHeight: '30px', padding: '3px 6px', fontSize: '0.76rem' }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+
+          <CustomerInfoCard customer={store.customer} onChangeField={store.setCustomerField} showReturnDate={true} />
+        </div>
+
+        {/* Right: Day Tariff + Summary */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <TariffPanel
-            tariff={currentDayCalc.tariff}
-            onChangeTariff={(updates) => setDayTariff(activeDayIndex, updates)}
-            pricingMethod={currentDay.pricing_method}
-            onChangePricingMethod={(m) => setDayPricingMethod(activeDayIndex, m)}
-            actualKm={currentDay.actual_km}
+            title={`Day ${store.activeDayIndex + 1} Tariff Rules`}
+            config={dayConfig}
+            onChangeConfig={(updates) => store.setDayTariffOverrides(store.activeDayIndex, updates)}
+            onChangeMethod={(m) => store.setDayTariffMethod(store.activeDayIndex, m)}
+            onChangeLegacySubMethod={(sub) => store.setDayLegacySubMethod(store.activeDayIndex, sub)}
+            onResetDefaults={() => store.resetDayTariffOverrides(store.activeDayIndex)}
             vehicleName={selectedVehicle?.name}
-            onResetToVehicleDefaults={() => {
-              if (selectedVehicle?.tariff) {
-                setDayTariff(activeDayIndex, { ...selectedVehicle.tariff });
-              }
-            }}
+            actualKm={currentDay.actual_km}
+            showMinDays={false}
           />
 
-          {/* Full Tour Grand Summary Card */}
-          <div className="glass-panel" style={{
-            padding: '20px',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            boxShadow: 'var(--shadow-gold)',
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '14px',
-            }}>
+          <div className="card-highlight">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '6px' }}>
               <div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  Tour Package Breakdown
-                </div>
-                <div style={{ fontSize: '1.15rem', fontWeight: '800' }}>
-                  {days.length} Days Tour Package
-                </div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Tour Package Summary</div>
+                <div style={{ fontSize: '1.06rem', fontWeight: 800 }}>{tourTotals.days_count} Days • {selectedVehicle?.name}</div>
               </div>
-
-              <span className="badge badge-cached" style={{ fontSize: '0.82rem' }}>
-                {tourTotals.total_tour_km.toFixed(1)} Total KM
-              </span>
+              <span className="badge badge-gold tabular">{tourTotals.total_distance_km.toFixed(1)} km</span>
             </div>
 
-            {/* Day by Day Accordion / Table */}
-            <div style={{
-              background: 'var(--card-inner-bg)',
-              borderRadius: 'var(--radius-md)',
-              padding: '12px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              marginBottom: '16px',
-            }}>
-              {tourTotals.days.map((d, dIdx) => (
-                <div
-                  key={`sum-day-${dIdx}`}
-                  onClick={() => setActiveDayIndex(dIdx)}
-                  style={{
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: dIdx === activeDayIndex ? 'var(--bg-surface-elevated)' : 'transparent',
-                    border: dIdx === activeDayIndex ? '1px solid var(--border-medium)' : '1px solid transparent',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: '700' }}>
-                      Day {d.day_number}: {d.actual_km.toFixed(1)} km
-                    </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                      Method {d.applied_method} • Halt: {d.overnight_halt || 'Same'}
-                    </div>
-                  </div>
-
-                  <div style={{ fontSize: '0.92rem', fontWeight: '800', color: 'var(--text-primary)' }}>
-                    ₹{d.total_cost.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Grand Total Price */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
-              marginBottom: '20px',
-              padding: '12px 14px',
-              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(217, 119, 6, 0.05))',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-            }}>
-              <div>
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-gold)', fontWeight: '700' }}>TOTAL TOUR PACKAGE</span>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{days.length} Days vehicle rental + fuel + bata</div>
-              </div>
-              <div style={{
-                fontSize: '1.9rem',
-                fontWeight: '800',
-                fontFamily: 'var(--font-heading)',
-                color: 'var(--text-heading)',
-              }}>
-                ₹{tourTotals.total_tour_cost.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <div className="no-print card-inset" style={{ marginBottom: '11px' }}>
+              <div className="grid-form-auto">
+                <div><label className="label-text">Min Days</label><input type="number" min="1" className="input-field tabular" value={store.minBillingDaysOverride ?? selectedVehicle?.tariff?.min_billing_days ?? 1} onChange={(e) => store.setMinBillingDaysOverride(e.target.value)} /></div>
+                <div><label className="label-text">Toll (₹)</label><input type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.toll} onChange={(e) => store.setPackageAdditionalCharges({ toll: parseFloat(e.target.value) || 0 })} /></div>
+                <div><label className="label-text">Permit (₹)</label><input type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.permit} onChange={(e) => store.setPackageAdditionalCharges({ permit: parseFloat(e.target.value) || 0 })} /></div>
+                <div><label className="label-text">Parking</label><input type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.parking} onChange={(e) => store.setPackageAdditionalCharges({ parking: parseFloat(e.target.value) || 0 })} /></div>
               </div>
             </div>
 
-            {/* Actions: Save, PDF, WhatsApp */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
-              <button
-                className="btn-secondary"
-                onClick={handleDownloadPdf}
-                disabled={isDownloadingPdf}
-                style={{ width: '100%' }}
-              >
-                {isDownloadingPdf ? (
-                  <Loader2 size={16} className="pulse-indicator" style={{ animation: 'spin 1s linear infinite' }} />
-                ) : (
-                  <FileDown size={16} />
-                )}
-                <span>Export PDF</span>
-              </button>
-
-              <button
-                className="btn-secondary"
-                onClick={handleCopyWhatsApp}
-                style={{ width: '100%', borderColor: isCopied ? 'var(--accent-emerald)' : 'var(--border-medium)' }}
-              >
-                {isCopied ? <Check size={16} color="var(--accent-emerald)" /> : <Share2 size={16} />}
-                <span>{isCopied ? 'Copied!' : 'Copy WhatsApp'}</span>
-              </button>
+            <div className="data-table-wrap" style={{ marginBottom: '11px' }}>
+              <table className="data-table">
+                <thead><tr><th>Day</th><th>Halt</th><th>KM</th><th>Method</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+                <tbody>
+                  {tourTotals.days.map((d, idx) => (
+                    <tr key={`sum-${idx}`} onClick={() => store.setActiveDayIndex(idx)} style={{ cursor: 'pointer', background: idx === store.activeDayIndex ? 'var(--accent-gold-subtle)' : undefined }}>
+                      <td style={{ fontWeight: 700 }}>Day {d.day_number}</td>
+                      <td>{d.overnight_halt || '—'}</td>
+                      <td className="tabular">{d.total_distance_km.toFixed(1)}</td>
+                      <td style={{ fontSize: '0.73rem' }}>{d.tariff_method === 'day_rent' ? 'Day-Rent' : d.tariff_method === 'per_km' ? 'Per-KM' : 'Legacy'}</td>
+                      <td className="tabular" style={{ textAlign: 'right', fontWeight: 700 }}>₹{formatINR(d.final_amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
-            <button
-              className="btn-primary"
-              onClick={handleSaveTour}
-              disabled={isSaving}
-              style={{ width: '100%', padding: '12px' }}
-            >
-              {isSaving ? (
-                <Loader2 size={18} className="pulse-indicator" style={{ animation: 'spin 1s linear infinite' }} />
-              ) : (
-                <BookmarkPlus size={18} />
+            <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.81rem', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Chargeable Days</span><strong className="tabular">{tourTotals.chargeable_days}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Total / Incl. / Extra KM</span><strong className="tabular">{tourTotals.total_distance_km.toFixed(1)} / {tourTotals.included_distance_km.toFixed(1)} / {tourTotals.extra_distance_km.toFixed(1)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental Total</span><strong className="tabular">₹{formatINR(tourTotals.base_rental)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(tourTotals.extra_km_charge)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Bata Total</span><strong className="tabular">₹{formatINR(tourTotals.driver_bata_total)}</strong></div>
+              {tourTotals.min_day_adjustment > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Min-Day Adjustment</span><strong className="tabular">₹{formatINR(tourTotals.min_day_adjustment)}</strong></div>
               )}
-              <span>Save Multi-Day Tour</span>
-            </button>
+              {tourTotals.additional_charges_total > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Additional Charges</span><strong className="tabular">₹{formatINR(tourTotals.additional_charges_total)}</strong></div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '12px 14px', borderRadius: 'var(--radius-md)', background: 'var(--accent-gold-subtle)', border: '1px solid var(--accent-gold-border)', marginBottom: '12px' }}>
+              <div>
+                <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>GRAND TOTAL</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Sum of days + package charges</div>
+              </div>
+              <div className="tabular" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-heading)', fontFamily: 'var(--font-heading)' }}>
+                ₹{formatINR(tourTotals.final_amount)}
+              </div>
+            </div>
+
+            <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button type="button" className="btn-primary" style={{ width: '100%' }} onClick={handleSaveToHistory}>
+                <BookmarkPlus size={15} /> Save Tour to Session History
+              </button>
+              <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={() => setShowPreview(true)}>
+                <Eye size={15} /> Preview Quotation
+              </button>
+              <div className="grid-form-2">
+                <button type="button" className="btn-secondary" onClick={handleDownloadPdf} disabled={isDownloadingPdf}>
+                  {isDownloadingPdf ? <Loader2 size={14} className="spin" /> : <FileDown size={14} />} Download PDF
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => window.print()}>
+                  <Printer size={14} /> Print
+                </button>
+                <button type="button" className="btn-secondary" onClick={handleCopyWhatsApp}>
+                  {isCopied ? <Check size={14} color="var(--accent-emerald)" /> : <Copy size={14} />} {isCopied ? 'Copied!' : 'Copy WhatsApp'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={async () => openWhatsAppShare(await getWhatsAppText(buildExportPayload()), store.customer.phone)}>
+                  <MessageCircle size={14} color="var(--accent-emerald)" /> WhatsApp
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+
+      <QuotationPreviewModal
+        open={showPreview}
+        payload={buildExportPayload()}
+        onClose={() => setShowPreview(false)}
+        onDownloadPdf={handleDownloadPdf}
+        onPrint={() => window.print()}
+        onCopyWhatsApp={handleCopyWhatsApp}
+        onOpenWhatsApp={async () => openWhatsAppShare(await getWhatsAppText(buildExportPayload()), store.customer.phone)}
+        isDownloadingPdf={isDownloadingPdf}
+        isCopied={isCopied}
+      />
+
+      <ConfirmModal
+        open={pendingRemoveDayIdx !== null}
+        title="Delete Tour Day"
+        message={`Delete Day ${(pendingRemoveDayIdx ?? 0) + 1} from this tour package?`}
+        confirmLabel="Delete Day"
+        onCancel={() => setPendingRemoveDayIdx(null)}
+        onConfirm={() => {
+          if (pendingRemoveDayIdx !== null) store.removeDay(pendingRemoveDayIdx);
+          setPendingRemoveDayIdx(null);
+        }}
+      />
     </div>
   );
 }

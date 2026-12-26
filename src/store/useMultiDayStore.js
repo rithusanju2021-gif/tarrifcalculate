@@ -1,385 +1,504 @@
 import { create } from 'zustand';
 import apiClient, { directOsrmRoadDistance } from '../api/client';
-import { calculateDailyRental, calculateMultiDayTour } from './pricingEngine';
+import { calculateMultiDayTour } from './pricingEngine';
+import { safeGetItem, safeSetItem, safeRemoveItem } from '../utils/storage';
+import {
+  makeLegKey,
+  reorderArray,
+  renumberDays,
+  buildRoutePairs,
+  computeOverallRouteStatus,
+  cloneDayWithFreshIds,
+} from '../utils/itinerary';
+
+const SESSION_KEY = 'rtt_multiday_session_v2';
 
 const INITIAL_DAYS = [
   {
+    id: 'day-init-1',
     day_number: 1,
-    title: 'Chennai to Mahabalipuram & Pondicherry',
-    overnight_halt: 'Pondicherry',
+    title: 'Chennai to Mahabalipuram & Puducherry',
+    overnight_halt: 'Puducherry (Pondicherry)',
     stops: [
-      { id: 'd1-s1', name: 'Chennai Central', lat: 13.0827, lng: 80.2707, manual_km: null },
-      { id: 'd1-s2', name: 'Mahabalipuram Shore Temple', lat: 12.6269, lng: 80.1927, manual_km: null },
-      { id: 'd1-s3', name: 'Puducherry (Pondicherry)', lat: 11.9416, lng: 79.8083, manual_km: null },
+      { id: 'd1-s1', name: 'Chennai', lat: 13.0827, lng: 80.2707 },
+      { id: 'd1-s2', name: 'Mahabalipuram', lat: 12.6269, lng: 80.1927 },
+      { id: 'd1-s3', name: 'Puducherry (Pondicherry)', lat: 11.9416, lng: 79.8083 },
     ],
+    manualOverrides: {},
+    includeReturn: false,
     legs: [],
     actual_km: 0,
     duration_min: 0,
-    pricing_method: null, // null (auto), 1, or 2
-    customTariff: null,
+    hasRoutingError: false,
+    routeSource: '',
+    tariffOverrides: null,
+    tariffMethodOverride: null,
+    legacySubMethod: null,
   },
   {
+    id: 'day-init-2',
     day_number: 2,
-    title: 'Pondicherry to Chidambaram & Thanjavur',
+    title: 'Puducherry to Chidambaram & Thanjavur',
     overnight_halt: 'Thanjavur',
     stops: [
-      { id: 'd2-s1', name: 'Puducherry (Pondicherry)', lat: 11.9416, lng: 79.8083, manual_km: null },
-      { id: 'd2-s2', name: 'Chidambaram Nataraja Temple', lat: 11.3992, lng: 79.6935, manual_km: null },
-      { id: 'd2-s3', name: 'Thanjavur (Brihadeeswara)', lat: 10.7870, lng: 79.1378, manual_km: null },
+      { id: 'd2-s1', name: 'Puducherry (Pondicherry)', lat: 11.9416, lng: 79.8083 },
+      { id: 'd2-s2', name: 'Chidambaram', lat: 11.3992, lng: 79.6935 },
+      { id: 'd2-s3', name: 'Thanjavur', lat: 10.7870, lng: 79.1378 },
     ],
+    manualOverrides: {},
+    includeReturn: false,
     legs: [],
     actual_km: 0,
     duration_min: 0,
-    pricing_method: null,
-    customTariff: null,
+    hasRoutingError: false,
+    routeSource: '',
+    tariffOverrides: null,
+    tariffMethodOverride: null,
+    legacySubMethod: null,
   },
   {
+    id: 'day-init-3',
     day_number: 3,
     title: 'Thanjavur to Trichy & Madurai',
     overnight_halt: 'Madurai',
     stops: [
-      { id: 'd3-s1', name: 'Thanjavur (Brihadeeswara)', lat: 10.7870, lng: 79.1378, manual_km: null },
-      { id: 'd3-s2', name: 'Trichy (Rockfort & Srirangam)', lat: 10.7905, lng: 78.7047, manual_km: null },
-      { id: 'd3-s3', name: 'Madurai (Meenakshi Amman)', lat: 9.9252, lng: 78.1198, manual_km: null },
+      { id: 'd3-s1', name: 'Thanjavur', lat: 10.7870, lng: 79.1378 },
+      { id: 'd3-s2', name: 'Tiruchirappalli (Trichy)', lat: 10.7905, lng: 78.7047 },
+      { id: 'd3-s3', name: 'Madurai', lat: 9.9252, lng: 78.1198 },
     ],
+    manualOverrides: {},
+    includeReturn: false,
     legs: [],
     actual_km: 0,
     duration_min: 0,
-    pricing_method: null,
-    customTariff: null,
-  }
+    hasRoutingError: false,
+    routeSource: '',
+    tariffOverrides: null,
+    tariffMethodOverride: null,
+    legacySubMethod: null,
+  },
 ];
 
-function loadSavedMultiDay() {
+const EMPTY_CUSTOMER = {
+  name: '',
+  phone: '',
+  email: '',
+  pickup_date: '',
+  return_date: '',
+  pickup_time: '',
+  passengers: '',
+  pickup_address: '',
+  notes: '',
+};
+
+const EMPTY_CHARGES = {
+  toll: 0,
+  parking: 0,
+  permit: 0,
+  other: 0,
+  other_label: 'Other Charges',
+};
+
+function loadSession() {
   try {
-    const raw = localStorage.getItem('rtt_multiday_active');
+    const raw = safeGetItem('session', SESSION_KEY);
     if (raw) return JSON.parse(raw);
-  } catch (e) {}
+  } catch {
+    // ignore
+  }
   return null;
 }
 
+const dayRequestTokens = {};
+
 export const useMultiDayStore = create((set, get) => {
-  const saved = loadSavedMultiDay();
+  const saved = loadSession();
 
   return {
-    tourName: saved?.tourName || 'Grand South India Heritage & Temple Tour (3 Days)',
-    days: saved?.days || INITIAL_DAYS,
+    tourName: saved?.tourName || 'South India Heritage & Temple Tour (3 Days)',
+    days: saved?.days?.length ? saved.days : INITIAL_DAYS,
     activeDayIndex: 0,
     isCalculating: false,
+    minBillingDaysOverride: saved?.minBillingDaysOverride ?? null,
+    packageAdditionalCharges: saved?.packageAdditionalCharges || EMPTY_CHARGES,
+    customer: saved?.customer || EMPTY_CUSTOMER,
 
-    setTourName: (name) => {
-      set({ tourName: name });
+    persistState: () => {
+      const s = get();
+      safeSetItem(
+        'session',
+        SESSION_KEY,
+        JSON.stringify({
+          tourName: s.tourName,
+          days: s.days,
+          minBillingDaysOverride: s.minBillingDaysOverride,
+          packageAdditionalCharges: s.packageAdditionalCharges,
+          customer: s.customer,
+        })
+      );
+    },
+
+    setTourName: (tourName) => {
+      set({ tourName });
       get().persistState();
     },
 
-    setActiveDayIndex: (index) => {
-      set({ activeDayIndex: index });
+    setActiveDayIndex: (idx) => {
+      const maxIdx = Math.max(0, get().days.length - 1);
+      set({ activeDayIndex: Math.min(Math.max(0, idx), maxIdx) });
+    },
+
+    setCustomerField: (field, value) => {
+      set({ customer: { ...get().customer, [field]: value } });
+      get().persistState();
+    },
+
+    setPackageAdditionalCharges: (updates) => {
+      set({ packageAdditionalCharges: { ...get().packageAdditionalCharges, ...updates } });
+      get().persistState();
+    },
+
+    setMinBillingDaysOverride: (val) => {
+      const n = val === '' || val === null ? null : Math.max(1, parseInt(val, 10) || 1);
+      set({ minBillingDaysOverride: n });
+      get().persistState();
     },
 
     addDay: () => {
       const { days } = get();
-      const lastDay = days[days.length - 1];
+      const prev = days[days.length - 1];
       const nextNum = days.length + 1;
-      const lastHalt = lastDay?.overnight_halt || lastDay?.stops[lastDay.stops.length - 1]?.name || 'Next Destination';
+      const lastStop = prev?.stops?.[prev.stops.length - 1];
+      const startName = prev?.overnight_halt?.trim() || lastStop?.name || '';
+      const startStops = startName
+        ? [{
+            id: `d${Date.now()}-s1`,
+            name: startName,
+            lat: lastStop?.lat ?? 13.0827,
+            lng: lastStop?.lng ?? 80.2707,
+          }]
+        : [];
 
       const newDay = {
+        id: `day-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         day_number: nextNum,
-        title: `Day ${nextNum}: ${lastHalt} & Sightseeing`,
+        title: startName ? `Day ${nextNum}: ${startName} Sightseeing` : `Day ${nextNum}: Sightseeing`,
         overnight_halt: '',
-        stops: [
-          { id: `d${nextNum}-s1`, name: lastHalt, lat: lastDay?.stops[lastDay.stops.length - 1]?.lat || 13.0827, lng: lastDay?.stops[lastDay.stops.length - 1]?.lng || 80.2707, manual_km: null }
-        ],
+        stops: startStops,
+        manualOverrides: {},
+        includeReturn: false,
         legs: [],
         actual_km: 0,
         duration_min: 0,
-        pricing_method: null,
-        customTariff: null,
+        hasRoutingError: false,
+        routeSource: '',
+        tariffOverrides: null,
+        tariffMethodOverride: null,
+        legacySubMethod: null,
       };
+      const updated = renumberDays([...days, newDay]);
+      set({ days: updated, activeDayIndex: updated.length - 1 });
+      get().persistState();
+    },
 
-      set({ days: [...days, newDay], activeDayIndex: days.length });
+    copyDay: (dayIndex) => {
+      const { days } = get();
+      const src = days[dayIndex];
+      if (!src) return;
+      const clone = cloneDayWithFreshIds(src);
+      const updated = [...days];
+      updated.splice(dayIndex + 1, 0, clone);
+      set({ days: renumberDays(updated), activeDayIndex: dayIndex + 1 });
+      get().persistState();
+    },
+
+    reorderDay: (fromIdx, toIdx) => {
+      const { days } = get();
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= days.length || toIdx >= days.length || fromIdx === toIdx) return;
+      const moved = renumberDays(reorderArray(days, fromIdx, toIdx));
+      set({ days: moved, activeDayIndex: toIdx });
       get().persistState();
     },
 
     removeDay: (dayIndex) => {
       const { days, activeDayIndex } = get();
-      if (days.length <= 1) {
-        alert('A tour package must have at least one day.');
-        return;
-      }
-      const updated = days
-        .filter((_, idx) => idx !== dayIndex)
-        .map((d, idx) => ({ ...d, day_number: idx + 1 }));
-
-      const nextActive = Math.min(activeDayIndex, updated.length - 1);
-      set({ days: updated, activeDayIndex: nextActive });
+      if (days.length <= 1) return false;
+      const updated = renumberDays(days.filter((_, i) => i !== dayIndex));
+      set({ days: updated, activeDayIndex: Math.min(activeDayIndex, updated.length - 1) });
       get().persistState();
+      return true;
     },
 
     updateDayProperty: (dayIndex, property, value) => {
-      const { days } = get();
-      const updated = days.map((d, idx) => {
-        if (idx === dayIndex) {
-          return { ...d, [property]: value };
-        }
-        return d;
-      });
+      const updated = get().days.map((d, i) => (i === dayIndex ? { ...d, [property]: value } : d));
       set({ days: updated });
       get().persistState();
+      if (property === 'includeReturn') {
+        get().calculateDayDistances(dayIndex);
+      }
+    },
+
+    syncNextDayStartFromHalt: (dayIndex) => {
+      const { days } = get();
+      const current = days[dayIndex];
+      const next = days[dayIndex + 1];
+      if (!current || !next) return false;
+      const haltName = current.overnight_halt?.trim();
+      const lastStop = current.stops?.[current.stops.length - 1];
+      if (!haltName && !lastStop) return false;
+      const startStop = {
+        id: `sync-${Date.now()}`,
+        name: haltName || lastStop.name,
+        lat: lastStop?.lat ?? 13.0827,
+        lng: lastStop?.lng ?? 80.2707,
+      };
+      const updatedStops = next.stops.length > 0 ? [startStop, ...next.stops.slice(1)] : [startStop];
+      const updated = days.map((d, i) => (i === dayIndex + 1 ? { ...d, stops: updatedStops } : d));
+      set({ days: updated });
+      get().persistState();
+      get().calculateDayDistances(dayIndex + 1);
+      return true;
     },
 
     addStopToDay: (dayIndex, location) => {
-      const { days } = get();
-      const updated = days.map((d, idx) => {
-        if (idx === dayIndex) {
-          const newStop = {
-            id: `d${dayIndex + 1}-s-${Date.now()}`,
-            name: location.name || location.display_name,
-            lat: location.lat,
-            lng: location.lng,
-            manual_km: null,
-          };
-          return { ...d, stops: [...d.stops, newStop] };
+      const name = String(location?.name || location?.display_name || '').trim();
+      if (!name) return { ok: false, error: 'Location name is required.' };
+      const hasCoords = location?.lat !== null && location?.lat !== undefined && location?.lng !== null && location?.lng !== undefined;
+      let lat = null;
+      let lng = null;
+      if (hasCoords) {
+        lat = Number(location.lat);
+        lng = Number(location.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+          return { ok: false, error: 'Invalid coordinates.' };
         }
-        return d;
-      });
+      }
+      const newStop = {
+        id: `ds-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        name,
+        district: location?.district || '',
+        state: location?.state || '',
+        lat,
+        lng,
+      };
+      const updated = get().days.map((d, i) => (i === dayIndex ? { ...d, stops: [...d.stops, newStop] } : d));
       set({ days: updated });
-      get().calculateDayDistances(dayIndex);
       get().persistState();
+      get().calculateDayDistances(dayIndex);
+      return { ok: true };
     },
 
     removeStopFromDay: (dayIndex, stopId) => {
-      const { days } = get();
-      const updated = days.map((d, idx) => {
-        if (idx === dayIndex) {
-          return { ...d, stops: d.stops.filter((s) => s.id !== stopId) };
-        }
-        return d;
-      });
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, stops: d.stops.filter((s) => s.id !== stopId) } : d
+      );
       set({ days: updated });
+      get().persistState();
       get().calculateDayDistances(dayIndex);
-      get().persistState();
     },
 
-    reorderStopsInDay: (dayIndex, startIndex, endIndex) => {
-      const { days } = get();
-      const updated = days.map((d, idx) => {
-        if (idx === dayIndex) {
-          const stopsCopy = Array.from(d.stops);
-          const [removed] = stopsCopy.splice(startIndex, 1);
-          stopsCopy.splice(endIndex, 0, removed);
-          return { ...d, stops: stopsCopy };
-        }
-        return d;
+    reorderStopsInDay: (dayIndex, fromIdx, toIdx) => {
+      const updated = get().days.map((d, i) => {
+        if (i !== dayIndex) return d;
+        const copy = Array.from(d.stops);
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= copy.length || toIdx >= copy.length) return d;
+        const [moved] = copy.splice(fromIdx, 1);
+        copy.splice(toIdx, 0, moved);
+        return { ...d, stops: copy };
       });
       set({ days: updated });
+      get().persistState();
       get().calculateDayDistances(dayIndex);
-      get().persistState();
     },
 
-    setManualKmForDayStop: (dayIndex, stopIndex, kmValue) => {
-      const { days } = get();
-      const updated = days.map((d, idx) => {
-        if (idx === dayIndex) {
-          const updatedStops = d.stops.map((s, sIdx) => {
-            if (sIdx === stopIndex) {
-              return { ...s, manual_km: kmValue === '' ? null : parseFloat(kmValue) };
-            }
-            return s;
-          });
-          return { ...d, stops: updatedStops };
+    setManualLegKmForDay: (dayIndex, legKey, value) => {
+      const updated = get().days.map((d, i) => {
+        if (i !== dayIndex) return d;
+        const nextOverrides = { ...(d.manualOverrides || {}) };
+        if (value === '' || value === null || value === undefined) {
+          delete nextOverrides[legKey];
+        } else {
+          const parsed = parseFloat(value);
+          if (!Number.isFinite(parsed) || parsed < 0) return d;
+          nextOverrides[legKey] = Math.round(parsed * 100) / 100;
         }
-        return d;
+        return { ...d, manualOverrides: nextOverrides };
       });
       set({ days: updated });
+      get().persistState();
       get().calculateDayDistances(dayIndex);
-      get().persistState();
     },
 
-    setDayTariff: (dayIndex, tariffUpdates) => {
-      const { days } = get();
-      const updated = days.map((d, idx) => {
-        if (idx === dayIndex) {
-          return {
-            ...d,
-            customTariff: {
-              ...(d.customTariff || {}),
-              ...tariffUpdates,
-            }
-          };
-        }
-        return d;
-      });
+    setDayTariffOverrides: (dayIndex, updates) => {
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, tariffOverrides: { ...(d.tariffOverrides || {}), ...updates } } : d
+      );
       set({ days: updated });
       get().persistState();
     },
 
-    setDayPricingMethod: (dayIndex, method) => {
-      const { days } = get();
-      const updated = days.map((d, idx) => {
-        if (idx === dayIndex) {
-          return { ...d, pricing_method: method };
-        }
-        return d;
-      });
+    setDayTariffMethod: (dayIndex, method) => {
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, tariffMethodOverride: method } : d
+      );
       set({ days: updated });
+      get().persistState();
+    },
+
+    setDayLegacySubMethod: (dayIndex, sub) => {
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, legacySubMethod: sub } : d
+      );
+      set({ days: updated });
+      get().persistState();
+    },
+
+    resetDayTariffOverrides: (dayIndex) => {
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, tariffOverrides: null, tariffMethodOverride: null, legacySubMethod: null } : d
+      );
+      set({ days: updated });
+      get().persistState();
+    },
+
+    clearSession: () => {
+      safeRemoveItem('session', SESSION_KEY);
+      set({
+        tourName: 'South India Heritage & Temple Tour (3 Days)',
+        days: INITIAL_DAYS,
+        activeDayIndex: 0,
+        minBillingDaysOverride: null,
+        packageAdditionalCharges: EMPTY_CHARGES,
+        customer: EMPTY_CUSTOMER,
+      });
+    },
+
+    loadFromHistory: (snapshot) => {
+      set({
+        tourName: snapshot.title || 'Loaded Multi-Day Tour',
+        days: snapshot.days?.length ? renumberDays(snapshot.days) : INITIAL_DAYS,
+        activeDayIndex: 0,
+        minBillingDaysOverride: snapshot.minBillingDaysOverride ?? null,
+        packageAdditionalCharges: snapshot.packageAdditionalCharges || EMPTY_CHARGES,
+        customer: snapshot.customer || EMPTY_CUSTOMER,
+      });
       get().persistState();
     },
 
     calculateDayDistances: async (dayIndex) => {
-      const { days } = get();
-      const day = days[dayIndex];
-      if (!day || day.stops.length < 2) {
-        if (day && day.stops.length < 2) {
-          const updated = days.map((d, idx) => idx === dayIndex ? { ...d, legs: [], actual_km: 0, duration_min: 0 } : d);
-          set({ days: updated });
-        }
+      const day = get().days[dayIndex];
+      if (!day) return;
+      if (day.stops.length < 2) {
+        const updated = get().days.map((d, i) =>
+          i === dayIndex ? { ...d, legs: [], actual_km: 0, duration_min: 0, hasRoutingError: false, routeSource: '' } : d
+        );
+        set({ days: updated });
+        get().persistState();
         return;
       }
 
+      const token = (dayRequestTokens[day.id] || 0) + 1;
+      dayRequestTokens[day.id] = token;
       set({ isCalculating: true });
 
-      try {
-        // Try backend multi route
-        const resp = await apiClient.post('/routing/multi/', {
-          stops: day.stops,
-          include_return: false, // In multi-day, return is usually not applied daily unless roundtrip
-        });
-
-        if (resp.data && resp.data.legs) {
-          const updated = days.map((d, idx) => {
-            if (idx === dayIndex) {
-              return {
-                ...d,
-                legs: resp.data.legs,
-                actual_km: resp.data.total_km,
-                duration_min: resp.data.total_duration_min,
-              };
-            }
-            return d;
-          });
-          set({ days: updated, isCalculating: false });
-          get().persistState();
-          return;
-        }
-      } catch (e) {}
-
-      // Direct client-side OSRM fallback
-      try {
-        const pairs = [];
-        for (let i = 0; i < day.stops.length - 1; i++) {
-          pairs.push({ from: day.stops[i], to: day.stops[i + 1] });
-        }
-
-        const legs = [];
-        let cumKm = 0;
-        let cumMins = 0;
-
-        for (const pair of pairs) {
-          if (pair.to.manual_km !== null && pair.to.manual_km >= 0) {
-            const manualVal = parseFloat(pair.to.manual_km);
-            const estTime = Math.round(manualVal * 1.5);
-            legs.push({
-              from: pair.from.name,
-              to: pair.to.name,
-              distance_km: manualVal,
-              duration_min: estTime,
-              source: 'MANUAL',
-              success: true,
-            });
-            cumKm += manualVal;
-            cumMins += estTime;
-            continue;
-          }
-
-          const osrmRes = await directOsrmRoadDistance(pair.from.lat, pair.from.lng, pair.to.lat, pair.to.lng);
-          if (osrmRes) {
-            legs.push({
-              from: pair.from.name,
-              to: pair.to.name,
-              distance_km: osrmRes.distance_km,
-              duration_min: osrmRes.duration_min,
-              source: 'LIVE',
-              success: true,
-            });
-            cumKm += osrmRes.distance_km;
-            cumMins += osrmRes.duration_min;
-          } else {
-            legs.push({
-              from: pair.from.name,
-              to: pair.to.name,
-              distance_km: 0,
-              duration_min: 0,
-              source: 'UNAVAILABLE',
-              success: false,
-              error: 'Routing unavailable. Please enter manual distance.',
-            });
-          }
-        }
-
-        const updated = days.map((d, idx) => {
-          if (idx === dayIndex) {
-            return {
-              ...d,
-              legs,
-              actual_km: Math.round(cumKm * 100) / 100,
-              duration_min: Math.round(cumMins * 10) / 10,
-            };
-          }
-          return d;
-        });
+      const applyResult = (legs, totalKm, totalDur, source, hasErr) => {
+        if (dayRequestTokens[day.id] !== token) return;
+        const updated = get().days.map((d) =>
+          d.id === day.id
+            ? { ...d, legs, actual_km: totalKm, duration_min: totalDur, routeSource: source, hasRoutingError: hasErr }
+            : d
+        );
         set({ days: updated, isCalculating: false });
         get().persistState();
-      } catch (err) {
-        set({ isCalculating: false });
+      };
+
+      // 1. Try FastAPI backend
+      try {
+        const resp = await apiClient.post('/routing/multi', {
+          stops: day.stops,
+          include_return: Boolean(day.includeReturn),
+          manual_overrides: day.manualOverrides || {},
+        });
+        if (resp.data && Array.isArray(resp.data.legs)) {
+          applyResult(
+            resp.data.legs,
+            resp.data.total_km,
+            resp.data.total_duration_min,
+            resp.data.source,
+            Boolean(resp.data.has_error)
+          );
+          return;
+        }
+      } catch {
+        // fall through to direct OSRM fallback
       }
+
+      // 2. Direct client-side OSRM fallback
+      const pairs = buildRoutePairs(day.stops, Boolean(day.includeReturn));
+      const legs = [];
+      let totalKm = 0;
+      let totalDur = 0;
+      let failed = 0;
+
+      for (const pair of pairs) {
+        if (dayRequestTokens[day.id] !== token) return;
+        const legKey = makeLegKey(pair.from, pair.to);
+        const ov = day.manualOverrides || {};
+        if (Object.prototype.hasOwnProperty.call(ov, legKey)) {
+          const km = Number(ov[legKey]);
+          const dur = Math.round(km * 1.5 * 10) / 10;
+          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: km, duration_min: dur, source: 'MANUAL', success: true, error: '' });
+          totalKm += km;
+          totalDur += dur;
+          continue;
+        }
+        if (pair.from.lat == null || pair.from.lng == null || pair.to.lat == null || pair.to.lng == null) {
+          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: 0, duration_min: 0, source: 'UNAVAILABLE', success: false, error: 'Missing coordinates. Enter manual km.' });
+          failed += 1;
+          continue;
+        }
+        const res = await directOsrmRoadDistance(pair.from.lat, pair.from.lng, pair.to.lat, pair.to.lng);
+        if (res && res.success) {
+          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: res.distance_km, duration_min: res.duration_min, source: res.source || 'LIVE', success: true, error: '' });
+          totalKm += res.distance_km;
+          totalDur += res.duration_min;
+        } else {
+          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: 0, duration_min: 0, source: 'UNAVAILABLE', success: false, error: 'Routing unavailable. Enter manual km.' });
+          failed += 1;
+        }
+      }
+
+      const overallSource = computeOverallRouteStatus(legs);
+      applyResult(legs, Math.round(totalKm * 100) / 100, Math.round(totalDur * 10) / 10, overallSource, failed > 0);
     },
 
     calculateAllDaysDistances: async () => {
-      const { days } = get();
-      for (let i = 0; i < days.length; i++) {
+      const count = get().days.length;
+      for (let i = 0; i < count; i++) {
         await get().calculateDayDistances(i);
       }
     },
 
-    getTourTotals: (activeVehicleTariff) => {
-      const { days } = get();
-
-      const calculatedDays = days.map((day) => {
-        const tariff = {
-          day_rent: day.customTariff?.day_rent ?? activeVehicleTariff?.day_rent ?? 0,
-          fuel_cost_per_km: day.customTariff?.fuel_cost_per_km ?? activeVehicleTariff?.fuel_cost_per_km ?? 0,
-          included_km: day.customTariff?.included_km ?? activeVehicleTariff?.included_km ?? 250,
-          km_rate: day.customTariff?.km_rate ?? activeVehicleTariff?.km_rate ?? 0,
-          driver_bata: day.customTariff?.driver_bata ?? activeVehicleTariff?.driver_bata ?? 0,
-        };
-
-        const calc = calculateDailyRental({
-          actual_km: day.actual_km,
-          ...tariff,
-          pricing_method: day.pricing_method,
-        });
-
+    getTourTotals: (vehicleTariff) => {
+      const { days, minBillingDaysOverride, packageAdditionalCharges } = get();
+      const base = vehicleTariff || {};
+      const dayConfigs = days.map((day) => {
+        const ov = day.tariffOverrides || {};
         return {
           ...day,
-          tariff,
-          ...calc,
+          tariff_method: day.tariffMethodOverride || ov.tariff_method || base.multi_day_tariff_method || 'per_km',
+          day_rent: ov.day_rent ?? base.day_rent ?? 0,
+          included_km: ov.included_km ?? base.included_km ?? 250,
+          extra_km_rate: ov.extra_km_rate ?? base.extra_km_rate ?? base.km_rate ?? 0,
+          km_rate: ov.km_rate ?? base.km_rate ?? base.extra_km_rate ?? 0,
+          min_km_per_day: ov.min_km_per_day ?? base.min_km_per_day ?? base.included_km ?? 250,
+          fuel_cost_per_km: ov.fuel_cost_per_km ?? base.fuel_cost_per_km ?? 0,
+          driver_bata: ov.driver_bata ?? base.driver_bata ?? 0,
+          legacy_sub_method: day.legacySubMethod ?? null,
         };
       });
-
-      const totalKm = calculatedDays.reduce((sum, d) => sum + d.actual_km, 0);
-      const totalCost = calculatedDays.reduce((sum, d) => sum + d.total_cost, 0);
-
-      return {
-        days: calculatedDays,
-        total_tour_km: Math.round(totalKm * 100) / 100,
-        total_tour_cost: Math.round(totalCost * 100) / 100,
-        days_count: calculatedDays.length,
-      };
+      const minDays = minBillingDaysOverride ?? base.min_billing_days ?? 1;
+      return calculateMultiDayTour(dayConfigs, minDays, packageAdditionalCharges);
     },
-
-    persistState: () => {
-      const { tourName, days } = get();
-      localStorage.setItem('rtt_multiday_active', JSON.stringify({ tourName, days }));
-    }
   };
 });

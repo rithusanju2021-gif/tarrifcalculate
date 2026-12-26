@@ -3,15 +3,14 @@ import { create } from 'zustand';
 function getInitialTheme() {
   try {
     const saved = localStorage.getItem('rtt_theme');
-    if (saved === 'light' || saved === 'dark') {
-      return saved;
-    }
-    // Check system preference
+    if (saved === 'light' || saved === 'dark') return saved;
     if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
       return 'light';
     }
-  } catch (e) {}
-  return 'dark';
+  } catch {
+    // ignore
+  }
+  return 'light'; // Clean bright travel-business default, with instant dark toggle
 }
 
 const initialTheme = getInitialTheme();
@@ -27,7 +26,11 @@ export const useThemeStore = create((set, get) => ({
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-theme', nextTheme);
     }
-    localStorage.setItem('rtt_theme', nextTheme);
+    try {
+      localStorage.setItem('rtt_theme', nextTheme);
+    } catch {
+      // ignore
+    }
     set({ theme: nextTheme });
   },
 
@@ -36,7 +39,11 @@ export const useThemeStore = create((set, get) => ({
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-theme', newTheme);
     }
-    localStorage.setItem('rtt_theme', newTheme);
+    try {
+      localStorage.setItem('rtt_theme', newTheme);
+    } catch {
+      // ignore
+    }
     set({ theme: newTheme });
-  }
+  },
 }));
