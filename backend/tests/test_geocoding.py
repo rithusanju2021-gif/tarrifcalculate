@@ -1,6 +1,6 @@
-"""South India destination catalog & geocoding tests (v3.0)."""
+"""South India destination catalog & geocoding tests (v3.1)."""
 
-from app.core.destinations import SOUTH_INDIA_DESTINATIONS, search_local_destinations
+from app.core.location_engine.destinations import SOUTH_INDIA_DESTINATIONS, search_local_destinations
 
 
 def test_catalog_covers_all_required_states_and_categories():

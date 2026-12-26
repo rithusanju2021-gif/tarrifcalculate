@@ -1,0 +1,18 @@
+// ============================================================
+// Cloudflare Workers Static Assets — Frontend SPA (Vite React)
+// Serves built assets from ../frontend/dist with SPA fallback.
+// Deploy manually from repo root:
+//   cd frontend && npm run build
+//   npx wrangler deploy --config ../cloudflare/wrangler.jsonc
+// ============================================================
+{
+  "name": "rtttarrif-frontend",
+  "compatibility_date": "2026-12-25",
+  "assets": {
+    "directory": "../frontend/dist",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

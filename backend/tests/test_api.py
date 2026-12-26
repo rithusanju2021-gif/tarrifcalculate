@@ -1,13 +1,14 @@
-"""Integration tests for FastAPI v3.0 endpoints, validation, routing policy & PDF/WhatsApp."""
+"""Integration tests for FastAPI v3.1 endpoints, validation, routing policy & PDF/WhatsApp."""
 
 from __future__ import annotations
 
 from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import routing_service_dep
+from app.core.distance_engine.base import GeoResult, LegResult
+from app.core.distance_engine.service import RoutingService
 from app.main import create_app
-from app.services.routing.base import GeoResult, LegResult
-from app.services.routing.service import RoutingService
 
 
 def _build_client_with_fake_routing(leg_side_effect=None, geo_results=None):
@@ -50,23 +51,14 @@ def _build_client_with_fake_routing(leg_side_effect=None, geo_results=None):
     ]
 
     service = RoutingService(routing_provider=fake_routing, geocoding_provider=fake_geo)
-    import app.routers.routing as routing_router
-    import app.routers.health as health_router
-
-    orig_r = routing_router.get_routing_service
-    orig_h = health_router.get_routing_service
-    routing_router.get_routing_service = lambda: service
-    health_router.get_routing_service = lambda: service
+    app.dependency_overrides[routing_service_dep] = lambda: service
     client = TestClient(app)
-    client._restore = lambda: (
-        setattr(routing_router, "get_routing_service", orig_r),
-        setattr(health_router, "get_routing_service", orig_h),
-    )
     client._fake_geo = fake_geo
+    client._restore = lambda: app.dependency_overrides.clear()
     return client
 
 
-def test_health_endpoint_v3_and_headers():
+def test_health_endpoint_v31_and_headers():
     client = _build_client_with_fake_routing()
     try:
         res = client.get("/api/health")
@@ -74,9 +66,11 @@ def test_health_endpoint_v3_and_headers():
         body = res.json()
         assert body["status"] == "online"
         assert body["routing_status"] == "configured"
-        assert body["version"] == "3.0.0"
+        assert body["version"] == "3.2.0"
+        assert "server_pdf_available" in body
         assert res.headers["x-content-type-options"] == "nosniff"
         assert res.headers["x-frame-options"] == "DENY"
+        assert res.headers["referrer-policy"] == "strict-origin-when-cross-origin"
     finally:
         client._restore()
 
@@ -93,14 +87,16 @@ def test_default_vehicles_catalog():
 def test_autocomplete_never_calls_nominatim_and_search_caches():
     client = _build_client_with_fake_routing()
     try:
-        r1 = client.get("/api/routing/geocode?q=madurai&mode=autocomplete")
+        r1 = client.get("/api/routing/geocode?q=madurai&mode=autocomplete&limit=5")
         assert r1.status_code == 200
         assert r1.json()["nominatim_called"] is False
+        assert len(r1.json()["results"]) <= 5
         client._fake_geo.search.assert_not_called()
 
-        r2 = client.get("/api/routing/geocode?q=Velankanni+Shrine&mode=search")
+        r2 = client.get("/api/routing/geocode?q=Velankanni+Shrine&mode=search&limit=5")
         assert r2.status_code == 200 and r2.json()["nominatim_called"] is True
-        r3 = client.get("/api/routing/geocode?q=Velankanni+Shrine&mode=search")
+        assert len(r2.json()["results"]) <= 5
+        r3 = client.get("/api/routing/geocode?q=Velankanni+Shrine&mode=search&limit=5")
         assert r3.status_code == 200 and r3.json()["cached"] is True
         assert client._fake_geo.search.call_count == 1
     finally:
@@ -168,7 +164,18 @@ def test_pdf_multiday_pagination_long_names_and_indian_whatsapp():
         "total_km": 3711.5,
         "total_cost": 136500.0,
         "customer": {"name": "Ramesh & Family", "phone": "+91 9876543210", "passengers": 10},
-        "details": {"days": days, "summary": {"days_count": 13, "chargeable_days": 13, "total_distance_km": 3711.5, "base_rental": 97500, "extra_km_charge": 0, "driver_bata_total": 11700, "additional_charges_total": 27300}},
+        "details": {
+            "days": days,
+            "summary": {
+                "days_count": 13,
+                "chargeable_days": 13,
+                "total_distance_km": 3711.5,
+                "base_rental": 97500,
+                "extra_km_charge": 0,
+                "driver_bata_total": 11700,
+                "additional_charges_total": 27300,
+            },
+        },
     }
     pdf_res = client.post("/api/exports/pdf", json=payload)
     assert pdf_res.status_code == 200

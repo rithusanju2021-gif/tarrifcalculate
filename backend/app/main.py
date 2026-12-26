@@ -1,48 +1,41 @@
-"""FastAPI application entrypoint with CORS, security headers, and rate limiting."""
+"""FastAPI application entrypoint (v3.2 — Render + Vercel production ready)."""
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 import logging
-import threading
 import time
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.routes import calculator, exports, health, routing, vehicles
 from app.config import get_settings
-from app.routers import calculator, exports, health, routing, vehicles
+from app.core.distance_engine.service import get_routing_service
+from app.core.security import (
+    InMemoryRateLimiter,
+    apply_security_headers,
+    enforce_body_size,
+    resolve_client_ip,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 
-class InMemoryRateLimiter:
-    """Lightweight sliding-window per-IP rate limiter (zero external dependencies)."""
-
-    def __init__(self, limit_per_minute: int) -> None:
-        self.limit = max(10, limit_per_minute)
-        self.window = 60.0
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
-        self._lock = threading.Lock()
-
-    def allow(self, key: str) -> tuple[bool, int]:
-        now = time.monotonic()
-        cutoff = now - self.window
-        with self._lock:
-            q = self._hits[key]
-            while q and q[0] <= cutoff:
-                q.popleft()
-            if len(q) >= self.limit:
-                retry_after = max(1, int(self.window - (now - q[0])))
-                return False, retry_after
-            q.append(now)
-            return True, 0
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    settings.validate_startup()
+    yield
+    await get_routing_service().close()
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    is_prod = settings.app_env == "production"
+
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
@@ -50,46 +43,73 @@ def create_app() -> FastAPI:
             "Stateless REST API for Rithish Tours & Travels vehicle distance routing, "
             "tariff calculation (Day-Rent, Per-KM & Legacy RTT modes), and quotation exports."
         ),
-        docs_url="/docs" if settings.app_env != "production" else None,
-        redoc_url="/redoc" if settings.app_env != "production" else None,
+        debug=settings.debug,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        lifespan=lifespan,
     )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allowed_origins,
+        allow_origin_regex=settings.cors_allowed_origin_regex or None,
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Content-Type", "Accept"],
     )
 
-    rate_limiter = InMemoryRateLimiter(settings.rate_limit_per_minute)
+    rate_limiter = InMemoryRateLimiter(
+        limit_per_minute=settings.rate_limit_per_minute,
+        max_clients=settings.rate_limit_max_clients,
+    )
 
     @app.middleware("http")
     async def security_and_rate_limit(request: Request, call_next):
+        start = time.perf_counter()
         path = request.url.path
-        if path.startswith("/api/") and not path.startswith("/api/health") and request.method != "OPTIONS":
-            forwarded = request.headers.get("x-forwarded-for", "")
-            client_ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
-            allowed, retry_after = rate_limiter.allow(client_ip)
-            if not allowed:
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "Too many requests. Please slow down and try again shortly."},
-                    headers={"Retry-After": str(retry_after)},
-                )
+        if path.startswith("/api/") and request.method != "OPTIONS":
+            size_err = await enforce_body_size(request, settings.max_request_body_bytes)
+            if size_err is not None:
+                apply_security_headers(size_err, is_production=is_prod)
+                return size_err
+
+            if not path.startswith("/api/health"):
+                client_ip = resolve_client_ip(request, settings.trust_proxy_headers)
+                allowed, retry_after = rate_limiter.allow(client_ip)
+                if not allowed:
+                    resp = JSONResponse(
+                        status_code=429,
+                        content={
+                            "error_code": "RATE_LIMITED",
+                            "detail": "Too many requests. Please slow down and try again shortly.",
+                        },
+                        headers={"Retry-After": str(retry_after)},
+                    )
+                    apply_security_headers(resp, is_production=is_prod)
+                    return resp
 
         response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        apply_security_headers(response, is_production=is_prod)
+        if path.startswith("/api/") and not path.startswith("/api/health"):
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            logger.info("%s %s -> %d (%.1fms)", request.method, path, response.status_code, elapsed_ms)
         return response
 
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(_request: Request, exc: HTTPException):
+        detail = exc.detail
+        if isinstance(detail, dict):
+            payload = detail
+        else:
+            payload = {"error_code": f"HTTP_{exc.status_code}", "detail": str(detail)}
+        return JSONResponse(status_code=exc.status_code, content=payload)
+
     @app.exception_handler(Exception)
-    async def unhandled_exception_handler(request: Request, exc: Exception):
+    async def unhandled_exception_handler(request: Request, _exc: Exception):
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse(
             status_code=500,
-            content={"detail": "Internal server error. Please try again later."},
+            content={"error_code": "INTERNAL_ERROR", "detail": "Internal server error. Please try again later."},
         )
 
     @app.get("/", include_in_schema=False)

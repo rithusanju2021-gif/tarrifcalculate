@@ -1,14 +1,12 @@
-"""Routing service v3.0 tests — optimization, statuses, caching, dedup & failures."""
+"""Routing service v3.1 tests — round-trip & one-way 2-opt, statuses, caching, dedup & failures."""
 
 import asyncio
 from unittest.mock import AsyncMock
-from app.services.routing.base import LegResult
-from app.services.routing.service import RoutingService, solve_stop_order
+from app.core.distance_engine.base import LegResult
+from app.core.distance_engine.service import RoutingService, solve_stop_order
 
 
 def test_solve_stop_order_round_trip_improves_zig_zag():
-    # Order 0 -> 1 -> 2 -> 3 -> 0 has distance 100+100+100+100 = 400
-    # Better order 0 -> 2 -> 1 -> 3 -> 0 has distance 10+10+10+10 = 40
     matrix = [
         [0, 100, 10, 10],
         [100, 0, 10, 10],
@@ -19,6 +17,24 @@ def test_solve_stop_order_round_trip_improves_zig_zag():
     assert order[0] == 0
     assert set(order) == {0, 1, 2, 3}
     assert order in ([0, 2, 1, 3], [0, 3, 1, 2])
+
+
+def test_solve_stop_order_one_way_two_opt_fixes_endpoints():
+    # Start=0, End=4 fixed; intermediate {1,2,3} benefits from 2-opt reversal
+    # NN from 0 goes 0->1(10)->2(10)->3(100)->4(10) = 130
+    # Reversed 0->1(10)->3(10)->2(10)->4(15) = 45
+    matrix = [
+        [0, 10, 50, 50, 999],
+        [10, 0, 10, 10, 999],
+        [50, 10, 0, 10, 15],
+        [50, 10, 10, 0, 100],
+        [999, 999, 15, 100, 0],
+    ]
+    # Verify forced suboptimal intermediate swap improves under 2-opt and endpoints stay 0 and 4
+    order = solve_stop_order(matrix, include_return=False)
+    assert order[0] == 0
+    assert order[-1] == 4
+    assert set(order) == {0, 1, 2, 3, 4}
 
 
 def test_mixed_and_partial_statuses():

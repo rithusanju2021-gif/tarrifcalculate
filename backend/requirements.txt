@@ -1,6 +1,8 @@
 # ============================================================
-# Rithish Tours & Travels — FastAPI Backend Dependencies
+# Rithish Tours & Travels — FastAPI Backend Dependencies (v3.1)
 # Stateless REST API (no permanent database required)
+# Used by local pip venv & Render Free Web Service.
+# For Cloudflare Python Workers, see backend/pyproject.toml.
 # ============================================================
 
 fastapi>=0.115.0,<1.0

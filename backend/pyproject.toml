@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rtt-tariff-api"
+version = "3.1.0"
+description = "Stateless FastAPI backend for Rithish Tours & Travels Vehicle Distance & Tour Tariff Calculator"
+requires-python = ">=3.11"
+# Core dependencies compatible with both CPython/Render AND Cloudflare Python Workers (Pyodide/Wasm)
+dependencies = [
+    "fastapi>=0.115.0,<1.0",
+    "pydantic>=2.9.0,<3.0",
+    "httpx>=0.27.0,<1.0",
+]
+
+[project.optional-dependencies]
+# Standard ASGI server & .env loading (local dev, Docker, Render Free — NOT needed in Cloudflare Workers)
+server = [
+    "uvicorn[standard]>=0.32.0,<1.0",
+    "python-dotenv>=1.0.1,<2.0",
+]
+# Server-side ReportLab PDF generation (recommended on Render/Docker; optional on Workers due to 10ms Free CPU / memory budget)
+pdf = [
+    "reportlab>=4.1.0,<6.0",
+]
+dev = [
+    "pytest>=8.3.0,<10.0",
+]
+
+# Cloudflare pywrangler / uv dependency group note:
+# Install workers-py & workers-runtime-sdk on Python >=3.13 when deploying as a Cloudflare Python Worker:
+#   uv add --dev workers-py workers-runtime-sdk
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
