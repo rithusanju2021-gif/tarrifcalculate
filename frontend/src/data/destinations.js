@@ -137,3 +137,68 @@ export const QUICK_HUB_NAMES = [
   'Hyderabad',
   'Puducherry (Pondicherry)',
 ];
+
+/**
+ * Predefined searchable destinations for Tamil Nadu, Kerala & Tirupati (interstate).
+ * Names and coordinates ONLY — NO predefined distances or tariffs.
+ * Used directly by LocationInput dropdown (grouped by state) and useDestinationStore.
+ */
+export const TN_KERALA_DESTINATIONS = [
+  // ─── Tamil Nadu (29) ──────────────────────────────────────
+  { name: 'Madurai', district: 'Madurai', state: 'Tamil Nadu', category: 'Pilgrimage', lat: 9.9252, lng: 78.1198, aliases: ['meenakshi'] },
+  { name: 'Chennai', district: 'Chennai', state: 'Tamil Nadu', category: 'City', lat: 13.0827, lng: 80.2707, aliases: ['madras'] },
+  { name: 'Coimbatore', district: 'Coimbatore', state: 'Tamil Nadu', category: 'City', lat: 11.0168, lng: 76.9558, aliases: ['kovai'] },
+  { name: 'Ooty', district: 'Nilgiris', state: 'Tamil Nadu', category: 'Hill Station', lat: 11.4102, lng: 76.6950, aliases: ['udhagamandalam', 'udhagai'] },
+  { name: 'Kodaikanal', district: 'Dindigul', state: 'Tamil Nadu', category: 'Hill Station', lat: 10.2381, lng: 77.4892, aliases: ['kodai'] },
+  { name: 'Rameswaram', district: 'Ramanathapuram', state: 'Tamil Nadu', category: 'Pilgrimage', lat: 9.2876, lng: 79.3129, aliases: ['rameshwaram'] },
+  { name: 'Kanyakumari', district: 'Kanniyakumari', state: 'Tamil Nadu', category: 'Coastal', lat: 8.0883, lng: 77.5385, aliases: ['kanniyakumari', 'cape comorin'] },
+  { name: 'Tirunelveli', district: 'Tirunelveli', state: 'Tamil Nadu', category: 'City', lat: 8.7139, lng: 77.7567, aliases: ['nellai'] },
+  { name: 'Thoothukudi', district: 'Thoothukudi', state: 'Tamil Nadu', category: 'City', lat: 8.7642, lng: 78.1348, aliases: ['tuticorin'] },
+  { name: 'Trichy', district: 'Tiruchirappalli', state: 'Tamil Nadu', category: 'City', lat: 10.7905, lng: 78.7047, aliases: ['tiruchirappalli', 'tiruchirapalli', 'srirangam'] },
+  { name: 'Thanjavur', district: 'Thanjavur', state: 'Tamil Nadu', category: 'Heritage', lat: 10.7870, lng: 79.1378, aliases: ['tanjore', 'big temple'] },
+  { name: 'Kumbakonam', district: 'Thanjavur', state: 'Tamil Nadu', category: 'Pilgrimage', lat: 10.9602, lng: 79.3845, aliases: ['navagraha'] },
+  { name: 'Chidambaram', district: 'Cuddalore', state: 'Tamil Nadu', category: 'Pilgrimage', lat: 11.3992, lng: 79.6935, aliases: ['nataraja'] },
+  { name: 'Velankanni', district: 'Nagapattinam', state: 'Tamil Nadu', category: 'Pilgrimage', lat: 10.6819, lng: 79.8437, aliases: ['vailankanni'] },
+  { name: 'Nagapattinam', district: 'Nagapattinam', state: 'Tamil Nadu', category: 'Coastal', lat: 10.7672, lng: 79.8449, aliases: ['nagapatnam'] },
+  { name: 'Thiruvannamalai', district: 'Tiruvannamalai', state: 'Tamil Nadu', category: 'Pilgrimage', lat: 12.2253, lng: 79.0747, aliases: ['tiruvannamalai', 'arunachalam'] },
+  { name: 'Vellore', district: 'Vellore', state: 'Tamil Nadu', category: 'City', lat: 12.9165, lng: 79.1325, aliases: ['sripuram', 'golden temple'] },
+  { name: 'Yercaud', district: 'Salem', state: 'Tamil Nadu', category: 'Hill Station', lat: 11.7753, lng: 78.2093, aliases: ['shevaroy'] },
+  { name: 'Salem', district: 'Salem', state: 'Tamil Nadu', category: 'City', lat: 11.6643, lng: 78.1460, aliases: [] },
+  { name: 'Erode', district: 'Erode', state: 'Tamil Nadu', category: 'City', lat: 11.3410, lng: 77.7172, aliases: [] },
+  { name: 'Tiruppur', district: 'Tiruppur', state: 'Tamil Nadu', category: 'City', lat: 11.1085, lng: 77.3411, aliases: ['tirupur'] },
+  { name: 'Dindigul', district: 'Dindigul', state: 'Tamil Nadu', category: 'District', lat: 10.3673, lng: 77.9803, aliases: ['dindugal'] },
+  { name: 'Sivaganga', district: 'Sivaganga', state: 'Tamil Nadu', category: 'District', lat: 9.8433, lng: 78.4809, aliases: ['sivagangai'] },
+  { name: 'Karaikudi', district: 'Sivaganga', state: 'Tamil Nadu', category: 'Heritage', lat: 10.0735, lng: 78.7732, aliases: [] },
+  { name: 'Chettinad', district: 'Sivaganga', state: 'Tamil Nadu', category: 'Heritage', lat: 10.1722, lng: 78.7764, aliases: ['kanadukathan'] },
+  { name: 'Courtallam', district: 'Tenkasi', state: 'Tamil Nadu', category: 'Tourist', lat: 8.9304, lng: 77.2694, aliases: ['kutralam'] },
+  { name: 'Hogenakkal', district: 'Dharmapuri', state: 'Tamil Nadu', category: 'Tourist', lat: 12.1182, lng: 77.7779, aliases: ['hogenakkal falls'] },
+  { name: 'Mahabalipuram', district: 'Chengalpattu', state: 'Tamil Nadu', category: 'Heritage', lat: 12.6269, lng: 80.1927, aliases: ['mamallapuram'] },
+  { name: 'Kanchipuram', district: 'Kanchipuram', state: 'Tamil Nadu', category: 'Pilgrimage', lat: 12.8342, lng: 79.7036, aliases: ['kanchi'] },
+
+  // ─── Interstate (1) ───────────────────────────────────────
+  { name: 'Tirupati', district: 'Tirupati', state: 'Andhra Pradesh (Interstate)', category: 'Pilgrimage', lat: 13.6288, lng: 79.4192, aliases: ['tirumala', 'balaji'] },
+
+  // ─── Kerala (22 unique) ───────────────────────────────────
+  { name: 'Munnar', district: 'Idukki', state: 'Kerala', category: 'Hill Station', lat: 10.0889, lng: 77.0595, aliases: ['mattupetty'] },
+  { name: 'Kochi', district: 'Ernakulam', state: 'Kerala', category: 'City', lat: 9.9312, lng: 76.2673, aliases: ['cochin', 'fort kochi'] },
+  { name: 'Ernakulam', district: 'Ernakulam', state: 'Kerala', category: 'City', lat: 9.9816, lng: 76.2999, aliases: ['ers'] },
+  { name: 'Alleppey', district: 'Alappuzha', state: 'Kerala', category: 'Backwaters', lat: 9.4981, lng: 76.3388, aliases: ['alappuzha'] },
+  { name: 'Kumarakom', district: 'Kottayam', state: 'Kerala', category: 'Backwaters', lat: 9.6175, lng: 76.4301, aliases: ['vembanad'] },
+  { name: 'Thekkady', district: 'Idukki', state: 'Kerala', category: 'Wildlife', lat: 9.6031, lng: 77.1615, aliases: ['periyar', 'kumily'] },
+  { name: 'Wayanad', district: 'Wayanad', state: 'Kerala', category: 'Hill Station', lat: 11.6854, lng: 76.1320, aliases: ['kalpetta'] },
+  { name: 'Kozhikode', district: 'Kozhikode', state: 'Kerala', category: 'City', lat: 11.2588, lng: 75.7804, aliases: ['calicut'] },
+  { name: 'Thrissur', district: 'Thrissur', state: 'Kerala', category: 'City', lat: 10.5276, lng: 76.2144, aliases: ['trichur'] },
+  { name: 'Guruvayur', district: 'Thrissur', state: 'Kerala', category: 'Pilgrimage', lat: 10.5946, lng: 76.0419, aliases: ['guruvayoor'] },
+  { name: 'Trivandrum', district: 'Thiruvananthapuram', state: 'Kerala', category: 'City', lat: 8.5241, lng: 76.9366, aliases: ['thiruvananthapuram', 'padmanabhaswamy'] },
+  { name: 'Kovalam', district: 'Thiruvananthapuram', state: 'Kerala', category: 'Coastal', lat: 8.4004, lng: 76.9787, aliases: [] },
+  { name: 'Varkala', district: 'Thiruvananthapuram', state: 'Kerala', category: 'Coastal', lat: 8.7379, lng: 76.7163, aliases: [] },
+  { name: 'Kollam', district: 'Kollam', state: 'Kerala', category: 'Coastal', lat: 8.8932, lng: 76.6141, aliases: ['quilon', 'ashtamudi'] },
+  { name: 'Palakkad', district: 'Palakkad', state: 'Kerala', category: 'District', lat: 10.7867, lng: 76.6548, aliases: ['palghat'] },
+  { name: 'Kannur', district: 'Kannur', state: 'Kerala', category: 'Coastal', lat: 11.8745, lng: 75.3704, aliases: ['cannanore'] },
+  { name: 'Kasaragod', district: 'Kasaragod', state: 'Kerala', category: 'District', lat: 12.4996, lng: 74.9869, aliases: [] },
+  { name: 'Athirappilly', district: 'Thrissur', state: 'Kerala', category: 'Waterfall', lat: 10.2851, lng: 76.5698, aliases: ['athirapally'] },
+  { name: 'Vagamon', district: 'Idukki', state: 'Kerala', category: 'Hill Station', lat: 9.6872, lng: 76.9056, aliases: [] },
+  { name: 'Sabarimala', district: 'Pathanamthitta', state: 'Kerala', category: 'Pilgrimage', lat: 9.4366, lng: 77.0811, aliases: ['pamba', 'ayyappa'] },
+  { name: 'Bekal', district: 'Kasaragod', state: 'Kerala', category: 'Coastal', lat: 12.3924, lng: 75.0333, aliases: ['bekal fort'] },
+  { name: 'Idukki', district: 'Idukki', state: 'Kerala', category: 'Hill Station', lat: 9.8494, lng: 76.9710, aliases: ['idukki dam'] },
+];

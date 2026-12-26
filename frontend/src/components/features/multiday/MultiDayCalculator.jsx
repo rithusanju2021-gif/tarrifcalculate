@@ -3,7 +3,6 @@ import {
   Plus,
   Copy,
   Trash2,
-  Car,
   MoveUp,
   MoveDown,
   ArrowLeft,
@@ -28,6 +27,7 @@ import { useVehicleStore } from '../../../store/useVehicleStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useSessionHistoryStore } from '../../../store/useSessionHistoryStore';
 import LocationInput from '../../common/LocationInput';
+import VehicleSelect from '../../common/VehicleSelect';
 import TariffPanel from '../../common/TariffPanel';
 import CustomerInfoCard from '../../common/CustomerInfoCard';
 import PrintableQuotationHeader from '../../common/PrintableQuotationHeader';
@@ -46,15 +46,14 @@ import {
 
 export default function MultiDayCalculator() {
   const store = useMultiDayStore();
-  const { vehicles, selectVehicle, getSelectedVehicle } = useVehicleStore();
+  const { getSelectedVehicle } = useVehicleStore();
   const company = useSettingsStore((s) => s.company);
   const addHistoryEntry = useSessionHistoryStore((s) => s.addEntry);
 
   const selectedVehicle = getSelectedVehicle();
-  const activeVehicles = vehicles.filter((v) => v.is_active);
-  const tourVehicleName = store.vehicleName.trim() || selectedVehicle?.name || 'Custom Vehicle';
+  const tourVehicleName = store.vehicleName.trim() || selectedVehicle?.name || 'Vehicle';
 
-  const tourTotals = store.getTourTotals(selectedVehicle?.tariff, tourVehicleName);
+  const tourTotals = store.getTourTotals(null, tourVehicleName);
 
   // Resolve active day strictly by stable unique ID (never array index!)
   const currentDay =
@@ -73,6 +72,8 @@ export default function MultiDayCalculator() {
   const [isCopied, setIsCopied] = useState(false);
   const [pendingRemoveDay, setPendingRemoveDay] = useState(null);
   const [pendingRemoveStop, setPendingRemoveStop] = useState(null);
+  const [pendingShrinkCount, setPendingShrinkCount] = useState(null);
+  const [dayCountInput, setDayCountInput] = useState('');
   const [editingStopId, setEditingStopId] = useState(null);
   const [manualDrafts, setManualDrafts] = useState({});
   const [newPkgExpLabel, setNewPkgExpLabel] = useState('');
@@ -87,8 +88,7 @@ export default function MultiDayCalculator() {
   const buildExportPayload = () => ({
     title: store.tourName.trim() || 'Multi-Day Tour Quotation',
     vehicle_name: tourVehicleName,
-    vehicle_type: selectedVehicle?.vehicle_type || '',
-    seating_capacity: selectedVehicle?.seating_capacity || null,
+    tour_type: 'multi_day',
     is_multiday: true,
     total_km: tourTotals.total_distance_km,
     total_cost: tourTotals.final_amount,
@@ -307,55 +307,63 @@ export default function MultiDayCalculator() {
     <div className="page-wrapper has-sticky-total">
       <PrintableQuotationHeader
         title={store.tourName.trim() || 'Multi-Day Tour Quotation'}
-        vehicleName={`${tourVehicleName}${selectedVehicle?.seating_capacity ? ` (${selectedVehicle.seating_capacity} Seater)` : ''}`}
+        vehicleName={tourVehicleName}
         customer={store.customer}
         tourType={`Multi-Day Tour (${store.days.length} Day(s))`}
       />
 
       {/* Top Bar */}
       <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
-        <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
             <span className="badge badge-purple">Multi-Day Tour Planner</span>
-            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Unlimited days • Mix KM-Based &amp; Day-Rent freely</span>
+            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Unlimited days • Mix Kilometre Basis &amp; Day Rent Basis</span>
           </div>
           <label className="label-text" htmlFor="multiday-title">Tour Package Title</label>
           <input id="multiday-title" type="text" className="input-field" placeholder="Enter tour name (optional)" value={store.tourName} onChange={(e) => store.setTourName(e.target.value)} style={{ fontWeight: 700 }} />
         </div>
 
-        <div style={{ flex: '1 1 240px', minWidth: 0 }}>
-          <label className="label-text" htmlFor="multiday-vehicle-name">Default Vehicle (Select Saved or Type Name)</label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-            <Car size={17} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
-            {activeVehicles.length > 0 && (
-              <select
-                id="multiday-vehicle"
-                aria-label="Select saved tour vehicle"
-                className="input-field"
-                value={selectedVehicle?.id || ''}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  selectVehicle(id);
-                  const found = activeVehicles.find((v) => String(v.id) === String(id));
-                  store.setVehicleName(found?.name || '');
-                }}
-                style={{ fontWeight: 600, flex: '1 1 130px', minWidth: 0 }}
-              >
-                <option value="">— Custom / Manual —</option>
-                {activeVehicles.map((v) => (
-                  <option key={v.id} value={v.id}>{v.name} ({v.seating_capacity} Seats)</option>
-                ))}
-              </select>
-            )}
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+          <VehicleSelect
+            inputId="multiday-vehicle-name"
+            label="Default Vehicle (No Capacity / Manual Rates)"
+            value={store.vehicleName}
+            onChange={store.setVehicleName}
+          />
+        </div>
+
+        <div style={{ flex: '0 0 auto', minWidth: '170px' }}>
+          <label className="label-text" htmlFor="multiday-day-count">Number of Days</label>
+          <div style={{ display: 'flex', gap: '6px' }}>
             <input
-              id="multiday-vehicle-name"
-              type="text"
-              className="input-field"
-              placeholder="e.g. Tempo Traveller / SUV"
-              value={store.vehicleName}
-              onChange={(e) => store.setVehicleName(e.target.value)}
-              style={{ flex: '1 1 130px', minWidth: 0, fontWeight: 600 }}
+              id="multiday-day-count"
+              type="number"
+              min="0"
+              max="90"
+              step="1"
+              className="input-field tabular"
+              style={{ width: '80px', fontWeight: 700 }}
+              value={dayCountInput !== '' ? dayCountInput : store.days.length}
+              onChange={(e) => setDayCountInput(e.target.value)}
             />
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: '42px', padding: '0 12px', fontSize: '0.78rem' }}
+              onClick={() => {
+                const raw = dayCountInput !== '' ? dayCountInput : store.days.length;
+                const target = Math.max(0, Math.min(90, parseInt(raw, 10) || 0));
+                setDayCountInput('');
+                if (target < store.days.length) {
+                  setPendingShrinkCount(target);
+                } else {
+                  store.setDayCount(target);
+                  flashNotice(`Tour set to ${target} day(s).`);
+                }
+              }}
+            >
+              Set Days
+            </button>
           </div>
         </div>
       </div>
@@ -511,7 +519,7 @@ export default function MultiDayCalculator() {
               const dc = d.additional_charges || {};
               const stopNames = (d.stops || []).map((st) => st.name).filter(Boolean);
               if (d.includeReturn && stopNames.length >= 2) stopNames.push(stopNames[0]);
-              const methodTag = d.tariff_method === 'km_wise' ? 'Kilometer-Based' : 'Day-Rent-Based';
+              const methodTag = d.tariff_method === 'km_wise' ? 'Kilometre Basis' : 'Day Rent Basis';
               return (
                 <div key={`pday-${d.id}`} className="print-day-block" style={{ border: '1px solid #cbd5e1', borderRadius: '4px', padding: '7px 9px', marginBottom: '6px', fontSize: '8.5pt' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderBottom: '1px solid #e2e8f0', paddingBottom: '3px', marginBottom: '3px' }}>
@@ -529,8 +537,9 @@ export default function MultiDayCalculator() {
                     <span>
                       {d.tariff_method === 'km_wise'
                         ? `Distance: ₹${formatINR(d.base_rental)}`
-                        : `Rent (${d.trip_days}d): ₹${formatINR(d.base_rental)} | Incl: ${formatKm(d.included_distance_km)} km | Extra (${formatKm(d.extra_distance_km)} km): ₹${formatINR(d.extra_km_charge)}`}
+                        : `Rent (${d.trip_days}d): ₹${formatINR(d.base_rental)} | Fuel: ₹${formatINR(d.fuel_charge)}`}
                       {` | Batta: ₹${formatINR(d.driver_bata_total)}`}
+                      {Number(dc.additional) > 0 ? ` | Addl: ₹${formatINR(dc.additional)}` : ''}
                       {Number(dc.toll) > 0 ? ` | Toll: ₹${formatINR(dc.toll)}` : ''}
                       {Number(dc.parking) > 0 ? ` | Parking: ₹${formatINR(dc.parking)}` : ''}
                       {Number(dc.other) > 0 ? ` | ${dc.other_label || 'Other'}: ₹${formatINR(dc.other)}` : ''}
@@ -579,24 +588,39 @@ export default function MultiDayCalculator() {
                         <input id={`md-day-title-${currentDay.id}`} type="text" className="input-field" placeholder={`Day ${currentDay.day_number} description`} value={currentDay.title} onChange={(e) => store.updateDayProperty(currentDay.id, 'title', e.target.value)} style={{ fontWeight: 600 }} />
                       </div>
                       <div>
-                        <label className="label-text" htmlFor={`md-day-veh-${currentDay.id}`}>Day Vehicle Override (optional)</label>
-                        <input id={`md-day-veh-${currentDay.id}`} type="text" className="input-field" placeholder={`Default: ${tourVehicleName}`} value={currentDay.vehicleNameOverride || ''} onChange={(e) => store.updateDayProperty(currentDay.id, 'vehicleNameOverride', e.target.value)} />
+                        <VehicleSelect
+                          inputId={`md-day-veh-${currentDay.id}`}
+                          label="Day Vehicle Override (optional)"
+                          placeholder={`Default: ${tourVehicleName}`}
+                          value={currentDay.vehicleNameOverride || ''}
+                          onChange={(val) => store.updateDayProperty(currentDay.id, 'vehicleNameOverride', val)}
+                        />
                       </div>
                     </div>
 
                     <div className="card-inset" style={{ marginBottom: '12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
-                        <BedDouble size={15} color="var(--accent-gold)" />
-                        <label className="label-text" htmlFor={`md-overnight-halt-${currentDay.id}`} style={{ marginBottom: 0 }}>Overnight Halt</label>
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
-                        <input id={`md-overnight-halt-${currentDay.id}`} type="text" className="input-field" style={{ flex: '1 1 180px' }} value={currentDay.overnight_halt} onChange={(e) => store.updateDayProperty(currentDay.id, 'overnight_halt', e.target.value)} placeholder="Enter overnight halt location (optional)" />
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '5px', flexWrap: 'wrap' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <BedDouble size={15} color="var(--accent-gold)" />
+                          <span className="label-text" style={{ marginBottom: 0 }}>Overnight Halt</span>
+                        </span>
                         {currentDayPos < store.days.length - 1 && (
-                          <button type="button" className="btn-secondary" style={{ fontSize: '0.74rem', padding: '6px 10px' }} onClick={() => { if (store.syncNextDayStartFromHalt(currentDay.id)) flashNotice(`Synced halt to Day ${currentDay.day_number + 1} start.`); }}>
+                          <button type="button" className="btn-secondary" style={{ fontSize: '0.72rem', minHeight: '28px', padding: '3px 9px' }} onClick={() => { if (store.syncNextDayStartFromHalt(currentDay.id)) flashNotice(`Synced halt to Day ${currentDay.day_number + 1} start.`); }}>
                             Sync → Day {currentDay.day_number + 1}
                           </button>
                         )}
                       </div>
+                      <LocationInput
+                        key={`halt-${currentDay.id}-${currentDay.overnight_halt || ''}`}
+                        inputId={`md-overnight-halt-${currentDay.id}`}
+                        initialQuery={currentDay.overnight_halt || ''}
+                        placeholder="Select TN / Kerala halt or type location..."
+                        submitLabel="Set Halt"
+                        onSelectLocation={(loc) => {
+                          store.updateDayProperty(currentDay.id, 'overnight_halt', loc.name);
+                          flashNotice(`Night halt set to "${loc.name}".`);
+                        }}
+                      />
                     </div>
 
                     <div style={{ marginBottom: '12px' }}>
@@ -737,28 +761,11 @@ export default function MultiDayCalculator() {
                       </>
                     )}
 
-                    <div className="card-inset" style={{ marginTop: '10px' }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <label className="label-text" htmlFor={`md-day-sightseeing-${currentDay.id}`} style={{ marginBottom: 0 }}>
-                          Local Sightseeing KM (Manual)
-                        </label>
-                        <span className="tabular" style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>
-                          Day Coverage: {formatKm(currentDayCalc?.total_distance_km ?? 0)} km
-                        </span>
-                      </div>
-                      <input
-                        id={`md-day-sightseeing-${currentDay.id}`}
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        className="input-field tabular"
-                        placeholder="0"
-                        value={currentDay.local_sightseeing_km ? String(currentDay.local_sightseeing_km) : ''}
-                        onChange={(e) => {
-                          const res = store.setDayLocalSightseeingKm(currentDay.id, e.target.value);
-                          setValidationMsg(res && !res.ok ? res.error : '');
-                        }}
-                      />
+                    <div className="card-inset" style={{ marginTop: '10px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      Local Sightseeing is a separate module — local sightseeing KM is never auto-added to Multi-Day tours.
+                      <strong className="tabular" style={{ float: 'right', color: 'var(--text-gold)' }}>
+                        Day Coverage: {formatKm(currentDayCalc?.total_distance_km ?? 0)} km
+                      </strong>
                     </div>
 
                     <div className="card-inset" style={{ marginTop: '10px' }}>
@@ -798,7 +805,6 @@ export default function MultiDayCalculator() {
                 customer={store.customer}
                 onChangeField={store.setCustomerField}
                 showReturnDate={true}
-                maxPassengers={selectedVehicle?.seating_capacity || null}
               />
             </div>
 
@@ -813,12 +819,11 @@ export default function MultiDayCalculator() {
                   onChangeMethod={(m) => store.setDayTariffMethod(currentDay.id, m)}
                   onChangeTripDays={(v) => store.setDayTripDays(currentDay.id, v)}
                   onChangeBataDays={(v) => store.setDayBataDays(currentDay.id, v)}
-                  onChangeIncludedKmScope={(scope) => store.setDayIncludedKmScope(currentDay.id, scope)}
                   onChangeDriverBataMode={(mode) => store.setDayDriverBataMode(currentDay.id, mode)}
                   onChangeManualBataTotal={(val) => store.setDayManualBataTotal(currentDay.id, val)}
                   onResetDefaults={() => store.resetDayTariffOverrides(currentDay.id)}
                   onApplyToAllDays={() => {
-                    store.applyPricingToAllDays(currentDay.id, selectedVehicle?.tariff);
+                    store.applyPricingToAllDays(currentDay.id, null);
                     flashNotice(`Applied Day ${currentDay.day_number} method & rates to all ${store.days.length} days.`);
                   }}
                   additionalCharges={{
@@ -963,13 +968,7 @@ export default function MultiDayCalculator() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total Distance</span><strong className="tabular">{formatKm(tourTotals.total_distance_km)} km</strong></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental Charges</span><strong className="tabular">₹{formatINR(tourTotals.rent_charge_total)}</strong></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Distance Charges (KM-Based)</span><strong className="tabular">₹{formatINR(tourTotals.distance_charge_total)}</strong></div>
-                  {tourTotals.included_distance_km > 0 && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Included KM</span><strong className="tabular">{formatKm(tourTotals.included_distance_km)} km</strong></div>
-                  )}
-                  {tourTotals.extra_distance_km > 0 && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM</span><strong className="tabular">{formatKm(tourTotals.extra_distance_km)} km</strong></div>
-                  )}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(tourTotals.extra_km_charge)}</strong></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charges</span><strong className="tabular">₹{formatINR(tourTotals.fuel_charge)}</strong></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Batta Total</span><strong className="tabular">₹{formatINR(tourTotals.driver_bata_total)}</strong></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Toll</span><strong className="tabular">₹{formatINR(tourTotals.toll_total)}</strong></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Parking</span><strong className="tabular">₹{formatINR(tourTotals.parking_total)}</strong></div>
@@ -1086,6 +1085,21 @@ export default function MultiDayCalculator() {
             flashNotice(`Deleted Day ${pendingRemoveDay.day_number}.`);
           }
           setPendingRemoveDay(null);
+        }}
+      />
+
+      <ConfirmModal
+        open={pendingShrinkCount !== null}
+        title="Reduce Number of Days?"
+        message={`Reducing from ${store.days.length} to ${pendingShrinkCount} day(s) will remove the last ${store.days.length - (pendingShrinkCount ?? 0)} day(s). Continue?`}
+        confirmLabel="Reduce Days"
+        onCancel={() => setPendingShrinkCount(null)}
+        onConfirm={() => {
+          if (pendingShrinkCount !== null) {
+            store.setDayCount(pendingShrinkCount);
+            flashNotice(`Tour set to ${pendingShrinkCount} day(s).`);
+          }
+          setPendingShrinkCount(null);
         }}
       />
     </div>

@@ -6,6 +6,7 @@ import { useBackendHealth } from './hooks/useBackendHealth';
 import { safeGetItem, safeSetItem, subscribeStorageError } from './services/storageService';
 
 // Route-level lazy loading keeps initial dashboard bundle lean on Vercel
+const LocalSightseeingPage = lazy(() => import('./pages/LocalSightseeingPage'));
 const OneDayTripPage = lazy(() => import('./pages/OneDayTripPage'));
 const MultiDayTourPage = lazy(() => import('./pages/MultiDayTourPage'));
 const VehiclesPage = lazy(() => import('./pages/VehiclesPage'));
@@ -59,6 +60,11 @@ export default function App() {
         </ErrorBoundary>
       )}
       <Suspense fallback={<PageLoadingFallback />}>
+        {activeTab === 'sightseeing' && (
+          <ErrorBoundary key="sightseeing">
+            <LocalSightseeingPage />
+          </ErrorBoundary>
+        )}
         {activeTab === 'oneday' && (
           <ErrorBoundary key="oneday">
             <OneDayTripPage />

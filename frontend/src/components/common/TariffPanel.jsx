@@ -8,8 +8,8 @@ import {
 } from '../../store/pricingEngine';
 
 const TWO_METHOD_OPTIONS = [
-  { id: 'km_wise', label: 'Kilometer-Based', sub: 'Total KM × Rate/KM' },
-  { id: 'day_rent', label: 'Day-Rent-Based', sub: 'Rent + Extra KM' },
+  { id: 'km_wise', label: 'Kilometre Basis', sub: 'Total KM × Rate/KM' },
+  { id: 'day_rent_fuel', label: 'Day Rent Basis', sub: 'Days × Rent + KM × Fuel' },
 ];
 
 export default function TariffPanel({
@@ -18,7 +18,6 @@ export default function TariffPanel({
   onChangeMethod,
   onChangeTripDays = null,
   onChangeBataDays = null,
-  onChangeIncludedKmScope = null,
   onChangeDriverBataMode = null,
   onChangeManualBataTotal = null,
   onResetDefaults,
@@ -32,8 +31,8 @@ export default function TariffPanel({
   onRemoveCustomExpense = null,
   expensesTitle = 'Additional Charges & Expenses (₹)',
   showTripDays = true,
-  daysLabel = 'Number of Rental Days',
-  title = 'Tariff Configuration',
+  daysLabel = 'Number of Days',
+  title = 'Tariff Configuration (Manual Rates)',
 }) {
   const [showCompare, setShowCompare] = useState(false);
   const [newExpLabel, setNewExpLabel] = useState('');
@@ -41,7 +40,6 @@ export default function TariffPanel({
 
   const method = normalizeToTwoMethods(config.tariff_method);
   const bataMode = config.driver_bata_mode === 'total' ? 'total' : 'daily';
-  const incScope = config.included_km_scope === 'per_trip' ? 'per_trip' : 'per_day';
   const effectiveDays = Math.max(1, parseInt(config.trip_days, 10) || 1);
   const effectiveBataDays =
     config.bata_days !== undefined && config.bata_days !== null
@@ -66,8 +64,7 @@ export default function TariffPanel({
         actual_km: actualKm,
         trip_days: effectiveDays,
         bata_days: effectiveBataDays,
-        included_km_scope: incScope,
-        tariff_method: 'day_rent',
+        tariff_method: 'day_rent_fuel',
         additional_charges: additionalCharges,
         vehicle_name: vehicleName,
       })
@@ -75,8 +72,8 @@ export default function TariffPanel({
 
   const comparisons = showCompare
     ? [
-        { id: 'km_wise', label: 'Kilometer-Based', calc: kmPreview },
-        { id: 'day_rent', label: 'Day-Rent-Based', calc: dayRentPreview },
+        { id: 'km_wise', label: 'Kilometre Basis', calc: kmPreview },
+        { id: 'day_rent_fuel', label: 'Day Rent Basis', calc: dayRentPreview },
       ]
     : [];
 
@@ -140,7 +137,7 @@ export default function TariffPanel({
                 fontWeight: 600,
                 color: 'var(--text-muted)',
               }}
-              title="Reset tariff inputs"
+              title="Reset manual rates to 0"
             >
               <RotateCcw size={12} />
               <span>Reset</span>
@@ -220,8 +217,8 @@ export default function TariffPanel({
                     <strong>{row.label}</strong>
                     <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                       {row.id === 'km_wise'
-                        ? `Distance ${formatIndianCurrency(row.calc.base_rental)}`
-                        : `Rent ${formatIndianCurrency(row.calc.base_rental)} • Extra KM ${formatIndianCurrency(row.calc.extra_km_charge)}`}
+                        ? `KM Charges ${formatIndianCurrency(row.calc.base_rental)}`
+                        : `Rent ${formatIndianCurrency(row.calc.base_rental)} • Fuel ${formatIndianCurrency(row.calc.fuel_charge)}`}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -244,7 +241,7 @@ export default function TariffPanel({
         </div>
       )}
 
-      {/* Primary Method Inputs */}
+      {/* Primary Method Inputs — ALL entered manually, NO preloaded rates */}
       <div className="grid-form-auto">
         {method === 'km_wise' ? (
           <div>
@@ -260,17 +257,6 @@ export default function TariffPanel({
           </div>
         ) : (
           <>
-            <div>
-              <label className="label-text">Daily Vehicle Rent (₹)</label>
-              <input
-                type="number"
-                min="0"
-                step="50"
-                className="input-field tabular"
-                value={config.day_rent ?? 0}
-                onChange={(e) => onChangeConfig({ day_rent: parseNonNeg(e.target.value, 0) })}
-              />
-            </div>
             {showTripDays && onChangeTripDays && (
               <div>
                 <label className="label-text">{daysLabel}</label>
@@ -285,27 +271,25 @@ export default function TariffPanel({
               </div>
             )}
             <div>
-              <label className="label-text">
-                Included KM ({incScope === 'per_trip' ? 'Entire Trip' : 'Per Day'})
-              </label>
+              <label className="label-text">Daily Rent (₹)</label>
               <input
                 type="number"
                 min="0"
-                step="10"
+                step="50"
                 className="input-field tabular"
-                value={config.included_km ?? 0}
-                onChange={(e) => onChangeConfig({ included_km: parseNonNeg(e.target.value, 0) })}
+                value={config.day_rent ?? 0}
+                onChange={(e) => onChangeConfig({ day_rent: parseNonNeg(e.target.value, 0) })}
               />
             </div>
             <div>
-              <label className="label-text">Extra KM / Fuel Rate (₹)</label>
+              <label className="label-text">Fuel Rate per KM (₹)</label>
               <input
                 type="number"
                 min="0"
                 step="0.5"
                 className="input-field tabular"
-                value={config.extra_km_rate ?? 0}
-                onChange={(e) => onChangeConfig({ extra_km_rate: parseNonNeg(e.target.value, 0) })}
+                value={config.fuel_cost_per_km ?? 0}
+                onChange={(e) => onChangeConfig({ fuel_cost_per_km: parseNonNeg(e.target.value, 0) })}
               />
             </div>
           </>
@@ -335,33 +319,6 @@ export default function TariffPanel({
           />
         </div>
       </div>
-
-      {/* Included KM Scope Toggle (Day-Rent only) */}
-      {method === 'day_rent' && onChangeIncludedKmScope && (
-        <div className="card-inset" style={{ marginTop: '11px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-          <span className="label-text" style={{ marginBottom: 0 }}>Included KM Applies To</span>
-          <div style={{ display: 'inline-flex', gap: '5px' }}>
-            <button
-              type="button"
-              className={incScope === 'per_day' ? 'btn-primary' : 'btn-secondary'}
-              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '0.72rem' }}
-              aria-pressed={incScope === 'per_day'}
-              onClick={() => onChangeIncludedKmScope('per_day')}
-            >
-              Per Day (× {effectiveDays})
-            </button>
-            <button
-              type="button"
-              className={incScope === 'per_trip' ? 'btn-primary' : 'btn-secondary'}
-              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '0.72rem' }}
-              aria-pressed={incScope === 'per_trip'}
-              onClick={() => onChangeIncludedKmScope('per_trip')}
-            >
-              Entire Trip
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Driver Batta Section */}
       <div className="card-inset" style={{ marginTop: '12px' }}>
@@ -432,17 +389,28 @@ export default function TariffPanel({
               onChange={(e) => onChangeManualBataTotal?.(parseNonNeg(e.target.value, 0))}
             />
             <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-              Applied once — per-day bata rate and bata days are ignored (never double-counted).
+              Applied once — per-day bata rate and bata days are ignored.
             </div>
           </div>
         )}
       </div>
 
-      {/* Standard + Dynamic User-Defined Expenses */}
+      {/* Standard + Dynamic Expenses */}
       {additionalCharges && onChangeAdditionalCharges && (
         <div style={{ marginTop: '12px', paddingTop: '11px', borderTop: '1px solid var(--border-subtle)' }}>
           <div className="label-text" style={{ marginBottom: '7px' }}>{expensesTitle}</div>
           <div className="grid-form-auto">
+            <div>
+              <label className="label-text" style={{ fontWeight: 600 }}>Additional Charges</label>
+              <input
+                type="number"
+                min="0"
+                step="10"
+                className="input-field tabular"
+                value={additionalCharges.additional ?? 0}
+                onChange={(e) => onChangeAdditionalCharges({ additional: parseNonNeg(e.target.value, 0) })}
+              />
+            </div>
             <div>
               <label className="label-text" style={{ fontWeight: 600 }}>Toll</label>
               <input
@@ -483,14 +451,14 @@ export default function TariffPanel({
                 className="input-field"
                 value={additionalCharges.other_label ?? 'Other Expenses'}
                 onChange={(e) => onChangeAdditionalCharges({ other_label: e.target.value })}
-                placeholder="e.g. Permit / Entry Fee"
+                placeholder="e.g. Entry Fee / Permit"
               />
             </div>
           </div>
 
           {onAddCustomExpense && (
             <div style={{ marginTop: '10px', paddingTop: '9px', borderTop: '1px dashed var(--border-subtle)' }}>
-              <div className="label-text" style={{ marginBottom: '6px' }}>Custom User-Defined Expenses</div>
+              <div className="label-text" style={{ marginBottom: '6px' }}>Custom Expenses</div>
               {customExpenses.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '8px' }}>
                   {customExpenses.map((ex) => (
@@ -531,7 +499,7 @@ export default function TariffPanel({
                   type="text"
                   className="input-field"
                   style={{ flex: '1 1 130px', minHeight: '36px', fontSize: '0.8rem' }}
-                  placeholder="Expense name (e.g. State Permit)"
+                  placeholder="Expense name (e.g. Guide Fee)"
                   value={newExpLabel}
                   onChange={(e) => setNewExpLabel(e.target.value)}
                 />

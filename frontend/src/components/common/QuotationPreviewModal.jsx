@@ -38,6 +38,8 @@ export default function QuotationPreviewModal({
   const calc = details.calculation || {};
   const charges = calc.additional_charges || {};
   const isMulti = Boolean(payload.is_multiday);
+  const tRaw = String(payload.tour_type || details.tour_type || '').toLowerCase();
+  const tripTypeLabel = tRaw === 'local_sightseeing' ? 'Local Sightseeing' : (isMulti || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
   const days = details.days || [];
   const summary = details.summary || {};
   const pkgCharges = summary.package_additional_charges || {};
@@ -72,9 +74,9 @@ export default function QuotationPreviewModal({
           </div>
 
           <div className="grid-form-2" style={{ background: '#f8fafc', padding: '9px', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '10px', gap: '5px', fontSize: '0.79rem' }}>
-            <div><strong>Trip Type:</strong> {isMulti ? 'Multi-Day Tour Package' : 'One-Day Trip'}</div>
+            <div><strong>Trip Type:</strong> {tripTypeLabel}</div>
             <div><strong>Quotation:</strong> {payload.title}</div>
-            <div><strong>Vehicle:</strong> {payload.vehicle_name}{payload.seating_capacity ? ` (${payload.seating_capacity} Seater)` : ''}</div>
+            <div><strong>Vehicle:</strong> {payload.vehicle_name}</div>
             <div><strong>Travel Date:</strong> {customer.pickup_date || '—'}{customer.return_date ? ` to ${customer.return_date}` : ''}</div>
             <div><strong>Customer:</strong> {customer.name || '—'} {customer.phone ? `(${customer.phone})` : ''}</div>
             <div><strong>Total Distance:</strong> <span className="tabular" style={{ fontWeight: 700 }}>{formatKm(payload.total_km)} km</span></div>

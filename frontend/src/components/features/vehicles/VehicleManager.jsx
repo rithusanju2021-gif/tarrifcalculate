@@ -1,446 +1,238 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Plus,
   Edit2,
   Trash2,
   ToggleLeft,
   ToggleRight,
-  Users,
-  X,
   Car,
   Search,
-  Copy,
-  BarChart3,
+  RotateCcw,
+  Check,
+  X,
 } from 'lucide-react';
 import { useVehicleStore } from '../../../store/useVehicleStore';
-import { calculateTripTariff, normalizeToTwoMethods } from '../../../store/pricingEngine';
-import { validateVehicleForm } from '../../../utils/validators';
-import { formatINR } from '../../../services/exportService';
 import ConfirmModal from '../../common/ConfirmModal';
 
-const EMPTY_FORM = {
-  id: null,
-  name: '',
-  vehicle_type: '',
-  seating_capacity: 4,
-  day_rent: 0,
-  included_km: 0,
-  included_km_scope: 'per_day',
-  extra_km_rate: 0,
-  km_rate: 0,
-  one_way_km_rate: '',
-  round_trip_km_rate: '',
-  min_km_per_day: 0,
-  fuel_cost_per_km: 0,
-  driver_bata: 0,
-  night_charge: 0,
-  discount: 0,
-  custom_base_fee: 0,
-  min_billing_days: 1,
-  one_day_tariff_method: 'km_wise',
-  multi_day_tariff_method: 'day_rent',
-  notes: '',
-};
-
-const METHOD_LABELS = {
-  km_wise: 'KM-Based',
-  day_rent: 'Day-Rent',
-  day_rent_fuel: 'Day-Rent',
-  per_km: 'KM-Based',
-  per_km_flat: 'KM-Based',
-  fixed_daily: 'Day-Rent',
-  hybrid: 'Day-Rent',
-  custom: 'Day-Rent',
-  legacy_fuel: 'Day-Rent',
-};
-
+/**
+ * Vehicle Names Manager — stores VEHICLE NAMES ONLY.
+ * Zero seating capacity, zero rates, zero included KM, zero driver batta, zero fuel rates.
+ */
 export default function VehicleManager() {
   const {
     vehicles,
     addVehicle,
     updateVehicle,
-    duplicateVehicle,
     toggleVehicleActive,
     deleteVehicle,
-    clearVehicles,
+    resetPredefinedVehicles,
   } = useVehicleStore();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [compareOpen, setCompareOpen] = useState(false);
-  const [sampleKm, setSampleKm] = useState(0);
-  const [sampleDays, setSampleDays] = useState(1);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [formErrors, setFormErrors] = useState([]);
+  const [newName, setNewName] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
   const [pendingDelete, setPendingDelete] = useState(null);
-  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
-  useEffect(() => {
-    if (!modalOpen && !compareOpen) return;
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        setModalOpen(false);
-        setCompareOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [modalOpen, compareOpen]);
+  const flash = (msg) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 3000);
+  };
 
   const filteredVehicles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return vehicles;
-    return vehicles.filter(
-      (v) =>
-        v.name.toLowerCase().includes(q) ||
-        v.vehicle_type.toLowerCase().includes(q) ||
-        String(v.seating_capacity).includes(q)
-    );
+    return vehicles.filter((v) => v.name.toLowerCase().includes(q));
   }, [vehicles, searchQuery]);
 
-  const openAdd = () => {
-    setForm(EMPTY_FORM);
-    setFormErrors([]);
-    setModalOpen(true);
-  };
-
-  const openEdit = (v) => {
-    setForm({
-      id: v.id,
-      name: v.name,
-      vehicle_type: v.vehicle_type,
-      seating_capacity: v.seating_capacity,
-      day_rent: v.tariff.day_rent,
-      included_km: v.tariff.included_km,
-      included_km_scope: v.tariff.included_km_scope === 'per_trip' ? 'per_trip' : 'per_day',
-      extra_km_rate: v.tariff.extra_km_rate,
-      km_rate: v.tariff.km_rate,
-      one_way_km_rate: v.tariff.one_way_km_rate ?? '',
-      round_trip_km_rate: v.tariff.round_trip_km_rate ?? '',
-      min_km_per_day: v.tariff.min_km_per_day,
-      fuel_cost_per_km: v.tariff.fuel_cost_per_km,
-      driver_bata: v.tariff.driver_bata,
-      night_charge: v.tariff.night_charge ?? 0,
-      discount: v.tariff.discount ?? 0,
-      custom_base_fee: v.tariff.custom_base_fee ?? 0,
-      min_billing_days: v.tariff.min_billing_days,
-      one_day_tariff_method: normalizeToTwoMethods(v.tariff.one_day_tariff_method),
-      multi_day_tariff_method: normalizeToTwoMethods(v.tariff.multi_day_tariff_method),
-      notes: v.tariff.notes || '',
-    });
-    setFormErrors([]);
-    setModalOpen(true);
-  };
-
-  const handleSubmit = (e) => {
+  const handleAdd = (e) => {
     e.preventDefault();
-    const errs = validateVehicleForm({
-      ...form,
-      seating_capacity: Number(form.seating_capacity),
-      min_billing_days: Number(form.min_billing_days),
-    });
-    if (errs.length > 0) {
-      setFormErrors(errs);
+    const clean = newName.trim();
+    if (!clean) {
+      setError('Enter a vehicle name.');
       return;
     }
-    const payload = {
-      name: form.name.trim(),
-      vehicle_type: form.vehicle_type.trim() || 'Custom',
-      seating_capacity: Number(form.seating_capacity),
-      tariff: {
-        day_rent: Number(form.day_rent),
-        included_km: Number(form.included_km),
-        included_km_scope: form.included_km_scope === 'per_trip' ? 'per_trip' : 'per_day',
-        extra_km_rate: Number(form.extra_km_rate),
-        km_rate: Number(form.km_rate),
-        one_way_km_rate: form.one_way_km_rate === '' ? null : Number(form.one_way_km_rate),
-        round_trip_km_rate: form.round_trip_km_rate === '' ? null : Number(form.round_trip_km_rate),
-        min_km_per_day: Number(form.min_km_per_day),
-        fuel_cost_per_km: Number(form.fuel_cost_per_km),
-        driver_bata: Number(form.driver_bata),
-        night_charge: Number(form.night_charge) || 0,
-        discount: Number(form.discount) || 0,
-        custom_base_fee: Number(form.custom_base_fee) || 0,
-        min_billing_days: Number(form.min_billing_days),
-        one_day_tariff_method: normalizeToTwoMethods(form.one_day_tariff_method),
-        multi_day_tariff_method: normalizeToTwoMethods(form.multi_day_tariff_method),
-        notes: form.notes.trim(),
-      },
-    };
-    if (form.id) updateVehicle(form.id, payload);
-    else addVehicle(payload);
-    setModalOpen(false);
+    if (vehicles.some((v) => v.name.trim().toLowerCase() === clean.toLowerCase())) {
+      setError(`"${clean}" is already in your vehicle list.`);
+      return;
+    }
+    setError('');
+    addVehicle({ name: clean });
+    setNewName('');
+    flash(`Added "${clean}".`);
+  };
+
+  const handleSaveEdit = (id) => {
+    const clean = editName.trim();
+    if (!clean) {
+      setError('Vehicle name cannot be empty.');
+      return;
+    }
+    setError('');
+    updateVehicle(id, { name: clean });
+    setEditingId(null);
+    setEditName('');
+    flash('Vehicle name updated.');
   };
 
   return (
-    <div className="page-wrapper">
+    <div className="page-wrapper" style={{ maxWidth: '920px' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
         <div>
-          <span className="badge badge-live" style={{ marginBottom: '4px' }}>Fleet Management</span>
-          <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Custom Vehicles &amp; Tariff Profiles</h1>
-          <p style={{ fontSize: '0.83rem', color: 'var(--text-muted)' }}>No fixed predefined fleet — enter, edit, duplicate, or compare your own vehicles and rates.</p>
+          <span className="badge badge-live" style={{ marginBottom: '4px' }}>Vehicle List</span>
+          <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Predefined &amp; Custom Vehicle Names</h1>
+          <p style={{ fontSize: '0.83rem', color: 'var(--text-muted)' }}>
+            Names only — seating capacity and fixed tariff rates are intentionally excluded. Enter applicable rates manually for every calculation.
+          </p>
         </div>
+        <button type="button" className="btn-secondary" onClick={() => setConfirmReset(true)}>
+          <RotateCcw size={14} /> Restore Default Names
+        </button>
+      </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
-          {vehicles.length > 0 && (
-            <>
-              <button type="button" className="btn-secondary" onClick={() => setCompareOpen(true)}>
-                <BarChart3 size={15} /> Compare Tariffs
-              </button>
-              <button type="button" className="btn-danger" onClick={() => setConfirmClearAll(true)}>
-                <Trash2 size={14} /> Clear All
-              </button>
-            </>
-          )}
-          <button type="button" className="btn-primary" onClick={openAdd}>
+      {notice && <div className="alert-bar alert-success" role="status"><Check size={15} /> <span>{notice}</span></div>}
+      {error && <div className="alert-bar alert-error" role="alert"><X size={15} /> <span>{error}</span></div>}
+
+      {/* Add Vehicle Form */}
+      <form onSubmit={handleAdd} className="card" style={{ marginBottom: '14px' }}>
+        <label className="label-text" htmlFor="new-veh-name">Add New Vehicle Name</label>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          <input
+            id="new-veh-name"
+            type="text"
+            className="input-field"
+            style={{ flex: '1 1 220px' }}
+            placeholder="e.g. Toyota Glanza / Luxury Coach"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+          />
+          <button type="submit" className="btn-primary">
             <Plus size={15} /> Add Vehicle
           </button>
         </div>
+      </form>
+
+      {/* Search */}
+      <div style={{ position: 'relative', marginBottom: '12px' }}>
+        <Search size={15} color="var(--text-muted)" style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+        <input
+          type="text"
+          className="input-field"
+          style={{ paddingLeft: '34px' }}
+          placeholder="Search vehicle names..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
       </div>
 
-      {vehicles.length > 0 && (
-        <div style={{ position: 'relative', maxWidth: '380px', marginBottom: '16px' }}>
-          <Search size={15} color="var(--text-muted)" style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-          <input
-            type="text"
-            className="input-field"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search vehicles by name, type, or seats..."
-            style={{ paddingLeft: '34px' }}
-            aria-label="Search vehicles"
-          />
-        </div>
-      )}
-
+      {/* Vehicle Name Cards */}
       {filteredVehicles.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: '40px 20px' }}>
-          <Car size={32} color="var(--accent-gold)" style={{ margin: '0 auto 10px' }} />
-          <h3>{vehicles.length === 0 ? 'No vehicles configured yet' : 'No matching vehicles'}</h3>
-          <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '5px', marginBottom: '14px' }}>
-            {vehicles.length === 0
-              ? 'Add your own vehicle profiles and rates, or enter rates directly inside the One-Day / Multi-Day calculators.'
-              : 'Try a different search keyword.'}
-          </p>
-          {vehicles.length === 0 && (
-            <button type="button" className="btn-primary" onClick={openAdd}>
-              <Plus size={15} /> Add First Vehicle
-            </button>
-          )}
+        <div className="card" style={{ textAlign: 'center', padding: '32px 18px', color: 'var(--text-muted)' }}>
+          <Car size={28} color="var(--accent-gold)" style={{ margin: '0 auto 8px' }} />
+          No matching vehicle names found.
         </div>
       ) : (
-        <div className="grid-cards">
-          {filteredVehicles.map((v) => (
-            <div key={v.id} className="card" style={{ opacity: v.is_active ? 1 : 0.62, display: 'flex', flexDirection: 'column', gap: '11px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                <div>
-                  <h2 style={{ fontSize: '1.01rem', fontWeight: 800 }}>{v.name}</h2>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                    <span style={{ color: 'var(--text-gold)', fontWeight: 600 }}>{v.vehicle_type}</span>
-                    <span>•</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Users size={12} /> {v.seating_capacity} Seats</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {filteredVehicles.map((v) => {
+            const isEditing = editingId === v.id;
+            return (
+              <div
+                key={v.id}
+                className="card"
+                style={{
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  opacity: v.is_active ? 1 : 0.6,
+                }}
+              >
+                {isEditing ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', flex: '1 1 220px', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      className="input-field"
+                      style={{ flex: '1 1 160px', minHeight: '36px' }}
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      autoFocus
+                    />
+                    <button type="button" className="btn-primary" style={{ minHeight: '36px', fontSize: '0.78rem' }} onClick={() => handleSaveEdit(v.id)}>
+                      <Check size={13} /> Save
+                    </button>
+                    <button type="button" className="btn-secondary" style={{ minHeight: '36px', fontSize: '0.78rem' }} onClick={() => { setEditingId(null); setEditName(''); }}>
+                      Cancel
+                    </button>
                   </div>
-                </div>
-                <button type="button" onClick={() => toggleVehicleActive(v.id)} aria-label={v.is_active ? `Disable ${v.name}` : `Enable ${v.name}`} style={{ color: v.is_active ? 'var(--accent-emerald)' : 'var(--text-muted)' }}>
-                  {v.is_active ? <ToggleRight size={26} /> : <ToggleLeft size={26} />}
-                </button>
-              </div>
-
-              <div className="card-inset" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '7px', fontSize: '0.79rem' }}>
-                <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>DAY RENT</div><strong className="tabular">₹{formatINR(v.tariff.day_rent)}</strong></div>
-                <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>INCLUDED KM ({v.tariff.included_km_scope === 'per_trip' ? 'TRIP' : 'DAY'})</div><strong className="tabular" style={{ color: 'var(--text-gold)' }}>{v.tariff.included_km} km</strong></div>
-                <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>EXTRA / KM</div><strong className="tabular">₹{v.tariff.extra_km_rate}/km</strong></div>
-                <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>RATE / KM</div><strong className="tabular">₹{v.tariff.km_rate}/km</strong></div>
-                <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>DRIVER BATA</div><strong className="tabular">₹{formatINR(v.tariff.driver_bata)}</strong></div>
-                <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>MIN DAYS</div><strong className="tabular">{v.tariff.min_billing_days} day(s)</strong></div>
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                <span className="badge badge-purple">1D: {METHOD_LABELS[v.tariff.one_day_tariff_method]}</span>
-                <span className="badge badge-live">MD: {METHOD_LABELS[v.tariff.multi_day_tariff_method]}</span>
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)', gap: '6px' }}>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button type="button" className="btn-secondary" style={{ minHeight: '32px', fontSize: '0.76rem', padding: '4px 10px' }} onClick={() => openEdit(v)}>
-                    <Edit2 size={12} /> Edit
-                  </button>
-                  <button type="button" className="btn-secondary" style={{ minHeight: '32px', fontSize: '0.76rem', padding: '4px 10px' }} onClick={() => duplicateVehicle(v.id)} title={`Duplicate ${v.name}`}>
-                    <Copy size={12} /> Copy
-                  </button>
-                </div>
-                <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} onClick={() => setPendingDelete(v)} aria-label={`Delete ${v.name}`}>
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Tariff Comparison Modal */}
-      {compareOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Tariff Comparison" onClick={() => setCompareOpen(false)}>
-          <div className="modal-panel" style={{ maxWidth: '820px' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 800 }}>Fleet Tariff Comparison</h2>
-              <button type="button" className="btn-icon" onClick={() => setCompareOpen(false)} aria-label="Close comparison"><X size={16} /></button>
-            </div>
-            <div className="card-inset" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end', marginBottom: '12px' }}>
-              <div style={{ flex: '1 1 120px', minWidth: 0 }}>
-                <label className="label-text" htmlFor="cmp-sample-km">Distance (KM)</label>
-                <input id="cmp-sample-km" type="number" min="0" step="10" className="input-field tabular" value={sampleKm} onChange={(e) => setSampleKm(Math.max(0, Number(e.target.value) || 0))} />
-              </div>
-              <div style={{ flex: '1 1 110px', minWidth: 0 }}>
-                <label className="label-text" htmlFor="cmp-sample-days">Rental / Bata Days</label>
-                <input id="cmp-sample-days" type="number" min="1" step="1" className="input-field tabular" value={sampleDays} onChange={(e) => setSampleDays(Math.max(1, parseInt(e.target.value, 10) || 1))} />
-              </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Compares Kilometer-Based vs Day-Rent-Based using your configured vehicle rates.
-              </div>
-            </div>
-            <div className="desktop-only-table data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Vehicle</th>
-                    <th>Seats</th>
-                    <th>Kilometer-Based</th>
-                    <th>Day-Rent-Based</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {vehicles.filter((v) => v.is_active).map((v) => {
-                    const kw = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, bata_days: sampleDays, tariff_method: 'km_wise', ...v.tariff });
-                    const dr = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, bata_days: sampleDays, tariff_method: 'day_rent', ...v.tariff });
-                    return (
-                      <tr key={`cmp-${v.id}`}>
-                        <td style={{ fontWeight: 700 }}>{v.name}</td>
-                        <td className="tabular">{v.seating_capacity}</td>
-                        <td className="tabular">₹{formatINR(kw.final_amount)}</td>
-                        <td className="tabular">₹{formatINR(dr.final_amount)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div className="mobile-only-cards">
-              {vehicles.filter((v) => v.is_active).map((v) => {
-                const kw = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, bata_days: sampleDays, tariff_method: 'km_wise', ...v.tariff });
-                const dr = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, bata_days: sampleDays, tariff_method: 'day_rent', ...v.tariff });
-                return (
-                  <div key={`mcmp-${v.id}`} className="card-inset" style={{ fontSize: '0.78rem' }}>
-                    <div style={{ fontWeight: 700, marginBottom: '5px' }}>{v.name} ({v.seating_capacity} Seats)</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}>
-                      <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>KM-BASED</div><strong className="tabular">₹{formatINR(kw.final_amount)}</strong></div>
-                      <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>DAY-RENT</div><strong className="tabular">₹{formatINR(dr.final_amount)}</strong></div>
-                    </div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 180px' }}>
+                    <Car size={16} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
+                    <span style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-heading)', wordBreak: 'break-word' }}>
+                      {v.name}
+                    </span>
+                    {!v.is_active && <span className="badge badge-manual">Hidden</span>}
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+                )}
 
-      {/* Add / Edit Vehicle Modal */}
-      {modalOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setModalOpen(false)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 800 }}>{form.id ? `Edit Vehicle: ${form.name}` : 'Add Custom Vehicle'}</h2>
-              <button type="button" className="btn-icon" onClick={() => setModalOpen(false)} aria-label="Close modal"><X size={16} /></button>
-            </div>
-
-            {formErrors.length > 0 && (
-              <div className="alert-bar alert-error" style={{ flexDirection: 'column', gap: '3px' }}>
-                {formErrors.map((err, i) => <div key={i}>• {err}</div>)}
+                {!isEditing && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      title={v.is_active ? 'Hide from dropdowns' : 'Show in dropdowns'}
+                      aria-label={v.is_active ? `Hide ${v.name}` : `Show ${v.name}`}
+                      onClick={() => toggleVehicleActive(v.id)}
+                    >
+                      {v.is_active ? <ToggleRight size={18} color="var(--accent-emerald)" /> : <ToggleLeft size={18} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      title="Edit name"
+                      aria-label={`Edit ${v.name}`}
+                      onClick={() => { setEditingId(v.id); setEditName(v.name); }}
+                    >
+                      <Edit2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      style={{ color: 'var(--accent-rose)' }}
+                      title="Delete vehicle"
+                      aria-label={`Delete ${v.name}`}
+                      onClick={() => setPendingDelete(v)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
-              <div>
-                <label className="label-text">Vehicle Name *</label>
-                <input type="text" required className="input-field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Enter vehicle name" />
-              </div>
-
-              <div className="grid-form-2">
-                <div>
-                  <label className="label-text">Category / Type</label>
-                  <input type="text" className="input-field" value={form.vehicle_type} onChange={(e) => setForm({ ...form, vehicle_type: e.target.value })} placeholder="e.g. Sedan, SUV, Van" />
-                </div>
-                <div>
-                  <label className="label-text">Seating Capacity</label>
-                  <input type="number" min="1" max="80" className="input-field tabular" value={form.seating_capacity} onChange={(e) => setForm({ ...form, seating_capacity: e.target.value })} />
-                </div>
-              </div>
-
-              <div className="grid-form-2">
-                <div><label className="label-text">Daily Vehicle Rent (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.day_rent} onChange={(e) => setForm({ ...form, day_rent: e.target.value })} /></div>
-                <div><label className="label-text">Included KM</label><input type="number" min="0" step="10" className="input-field tabular" value={form.included_km} onChange={(e) => setForm({ ...form, included_km: e.target.value })} /></div>
-                <div>
-                  <label className="label-text">Included KM Scope</label>
-                  <select className="input-field" value={form.included_km_scope} onChange={(e) => setForm({ ...form, included_km_scope: e.target.value })}>
-                    <option value="per_day">Per Day</option>
-                    <option value="per_trip">Entire Trip</option>
-                  </select>
-                </div>
-                <div><label className="label-text">Extra KM / Fuel Rate (₹)</label><input type="number" min="0" step="0.5" className="input-field tabular" value={form.extra_km_rate} onChange={(e) => setForm({ ...form, extra_km_rate: e.target.value })} /></div>
-                <div><label className="label-text">KM-Based Rate / KM (₹)</label><input type="number" min="0" step="0.5" className="input-field tabular" value={form.km_rate} onChange={(e) => setForm({ ...form, km_rate: e.target.value })} /></div>
-                <div><label className="label-text">Driver Bata / Day (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.driver_bata} onChange={(e) => setForm({ ...form, driver_bata: e.target.value })} /></div>
-                <div><label className="label-text">Min Billing Days</label><input type="number" min="1" step="1" className="input-field tabular" value={form.min_billing_days} onChange={(e) => setForm({ ...form, min_billing_days: e.target.value })} /></div>
-                <div><label className="label-text">Default Night Charge (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.night_charge} onChange={(e) => setForm({ ...form, night_charge: e.target.value })} /></div>
-                <div><label className="label-text">Default Discount (₹)</label><input type="number" min="0" step="50" className="input-field tabular" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} /></div>
-              </div>
-
-              <div className="grid-form-2">
-                <div>
-                  <label className="label-text">Default One-Day Method</label>
-                  <select className="input-field" value={form.one_day_tariff_method} onChange={(e) => setForm({ ...form, one_day_tariff_method: e.target.value })}>
-                    <option value="km_wise">Kilometer-Based (KM × Rate)</option>
-                    <option value="day_rent">Day-Rent-Based (Rent + Extra KM)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label-text">Default Multi-Day Method</label>
-                  <select className="input-field" value={form.multi_day_tariff_method} onChange={(e) => setForm({ ...form, multi_day_tariff_method: e.target.value })}>
-                    <option value="km_wise">Kilometer-Based (KM × Rate)</option>
-                    <option value="day_rent">Day-Rent-Based (Rent + Extra KM)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="label-text">Notes</label>
-                <input type="text" className="input-field" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional luggage / comfort note" />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
-                <button type="button" className="btn-secondary" onClick={() => setModalOpen(false)}>Cancel</button>
-                <button type="submit" className="btn-primary">{form.id ? 'Save Changes' : 'Add Vehicle'}</button>
-              </div>
-            </form>
-          </div>
+            );
+          })}
         </div>
       )}
 
       <ConfirmModal
         open={Boolean(pendingDelete)}
-        title="Delete Vehicle"
-        message={`Delete "${pendingDelete?.name}" from your vehicle profiles?`}
+        title="Delete Vehicle Name"
+        message={`Remove "${pendingDelete?.name}" from your vehicle list?`}
         confirmLabel="Delete"
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => { if (pendingDelete) deleteVehicle(pendingDelete.id); setPendingDelete(null); }}
       />
 
       <ConfirmModal
-        open={confirmClearAll}
-        title="Clear All Vehicles"
-        message="Remove all configured vehicle profiles from this browser? You can re-add them anytime or restore a JSON backup."
-        confirmLabel="Clear All"
-        onCancel={() => setConfirmClearAll(false)}
-        onConfirm={() => { clearVehicles(); setConfirmClearAll(false); }}
+        open={confirmReset}
+        title="Restore Predefined Vehicle Names"
+        message="Reset the list back to the 11 standard vehicle names (Swift Dzire through Other / Custom Vehicle)?"
+        confirmLabel="Restore Defaults"
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={() => { resetPredefinedVehicles(); setConfirmReset(false); flash('Restored predefined vehicle names.'); }}
       />
     </div>
   );

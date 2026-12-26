@@ -33,7 +33,7 @@ python -m venv venv
 pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-pytest -v   # 36 tests passing (2 pre-existing FastAPI/Starlette deprecation warnings)
+pytest -v   # 37 tests passing (2 pre-existing FastAPI/Starlette deprecation warnings)
 ```
 
 ## Render Settings

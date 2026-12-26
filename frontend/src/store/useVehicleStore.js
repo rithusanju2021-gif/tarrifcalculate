@@ -1,58 +1,58 @@
 import { create } from 'zustand';
 import { safeGetItem, safeSetItem } from '../services/storageService';
-import { SUPPORTED_METHODS, normalizeToTwoMethods } from './pricingEngine';
 
-const STORAGE_KEY = 'rtt_vehicles_v3';
+const STORAGE_KEY = 'rtt_vehicles_v4';
 
-function parseNonNegOr(val, fallback) {
-  if (val === undefined || val === null || val === '') return fallback;
-  const n = Number(val);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+/**
+ * Exact predefined vehicle names list — NO seating capacity, NO rates,
+ * NO included KM, NO driver batta, and NO fuel rates preloaded.
+ */
+export const PREDEFINED_VEHICLE_NAMES = [
+  'Swift Dzire',
+  'Toyota Etios',
+  'Maruti Ertiga',
+  'Toyota Innova',
+  'Toyota Innova Crysta',
+  'Toyota Innova Hycross',
+  'Tempo Traveller',
+  'Force Urbania',
+  'Mini Bus',
+  'Bus',
+  'Other / Custom Vehicle',
+];
+
+function stripCapacityLabel(raw) {
+  return String(raw || '')
+    .replace(/\s*\(\s*\d+\s*-?\s*seat(?:er|s)?\s*\)\s*/gi, ' ')
+    .replace(/\s+\d+\s*-?\s*seat(?:er|s)?\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-function normalizeVehicle(v) {
-  const t = v.tariff || {};
-  const extraRate = parseNonNegOr(t.extra_km_rate ?? t.km_rate ?? v.extra_km_rate, 0);
-  const includedKm = parseNonNegOr(t.included_km ?? v.included_km, 0);
-  const oneDayMethod = SUPPORTED_METHODS.includes(t.one_day_tariff_method)
-    ? normalizeToTwoMethods(t.one_day_tariff_method)
-    : 'km_wise';
-  const multiDayMethod = SUPPORTED_METHODS.includes(t.multi_day_tariff_method)
-    ? normalizeToTwoMethods(t.multi_day_tariff_method)
-    : 'day_rent';
+function makeVehicleId(prefix = 'veh') {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
 
+function normalizeVehicle(v, idx = 0) {
+  const cleanName = stripCapacityLabel(v?.name) || 'Custom Vehicle';
   return {
-    id: String(v.id || `veh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
-    name: String(v.name || 'Custom Vehicle').trim(),
-    vehicle_type: String(v.vehicle_type || '').trim(),
-    seating_capacity: Math.max(1, parseInt(v.seating_capacity, 10) || 1),
-    is_active: v.is_active !== false,
-    tariff: {
-      day_rent: parseNonNegOr(t.day_rent ?? v.day_rent, 0),
-      included_km: includedKm,
-      included_km_scope: t.included_km_scope === 'per_trip' ? 'per_trip' : 'per_day',
-      extra_km_rate: extraRate,
-      km_rate: parseNonNegOr(t.km_rate ?? extraRate ?? v.km_rate, 0),
-      one_way_km_rate:
-        t.one_way_km_rate === null || t.one_way_km_rate === undefined || t.one_way_km_rate === ''
-          ? null
-          : parseNonNegOr(t.one_way_km_rate, null),
-      round_trip_km_rate:
-        t.round_trip_km_rate === null || t.round_trip_km_rate === undefined || t.round_trip_km_rate === ''
-          ? null
-          : parseNonNegOr(t.round_trip_km_rate, null),
-      min_km_per_day: parseNonNegOr(t.min_km_per_day ?? t.included_km ?? v.min_km_per_day, 0),
-      fuel_cost_per_km: parseNonNegOr(t.fuel_cost_per_km ?? v.fuel_cost_per_km, 0),
-      driver_bata: parseNonNegOr(t.driver_bata ?? v.driver_bata, 0),
-      night_charge: parseNonNegOr(t.night_charge ?? v.night_charge, 0),
-      discount: parseNonNegOr(t.discount ?? v.discount, 0),
-      custom_base_fee: parseNonNegOr(t.custom_base_fee ?? v.custom_base_fee, 0),
-      min_billing_days: Math.max(1, parseInt(t.min_billing_days ?? v.min_billing_days ?? 1, 10) || 1),
-      one_day_tariff_method: oneDayMethod,
-      multi_day_tariff_method: multiDayMethod,
-      notes: String(t.notes || '').trim(),
-    },
+    id: String(v?.id || `veh-${idx}-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`),
+    name: cleanName,
+    is_active: v?.is_active !== false,
+    is_predefined: Boolean(v?.is_predefined),
   };
+}
+
+export function buildPredefinedVehicles() {
+  return PREDEFINED_VEHICLE_NAMES.map((name, idx) => ({
+    id: `pre-veh-${idx}`,
+    name,
+    is_active: true,
+    is_predefined: true,
+  }));
 }
 
 function loadVehicles() {
@@ -67,8 +67,7 @@ function loadVehicles() {
   } catch {
     // ignore parse errors
   }
-  // 100% user-driven: start with zero predefined vehicles or fixed tariff assumptions.
-  return [];
+  return buildPredefinedVehicles();
 }
 
 function saveVehicles(list) {
@@ -80,7 +79,7 @@ export const useVehicleStore = create((set, get) => {
 
   return {
     vehicles: initial,
-    selectedVehicleId: initial.find((v) => v.is_active)?.id || initial[0]?.id || '',
+    selectedVehicleId: '',
 
     selectVehicle: (id) => set({ selectedVehicleId: String(id || '') }),
 
@@ -91,12 +90,14 @@ export const useVehicleStore = create((set, get) => {
     },
 
     addVehicle: (data) => {
-      const newVehicle = normalizeVehicle({
-        ...data,
-        id: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      const name = stripCapacityLabel(typeof data === 'string' ? data : data?.name);
+      if (!name) return null;
+      const newVehicle = {
+        id: makeVehicleId(),
+        name,
         is_active: true,
-        tariff: data.tariff || data,
-      });
+        is_predefined: false,
+      };
       const next = [...get().vehicles, newVehicle];
       saveVehicles(next);
       set({ vehicles: next, selectedVehicleId: newVehicle.id });
@@ -104,33 +105,13 @@ export const useVehicleStore = create((set, get) => {
     },
 
     updateVehicle: (id, updated) => {
+      const name = stripCapacityLabel(typeof updated === 'string' ? updated : updated?.name);
+      if (!name) return;
       const next = get().vehicles.map((v) =>
-        String(v.id) === String(id)
-          ? normalizeVehicle({
-              ...v,
-              ...updated,
-              id: v.id,
-              tariff: { ...v.tariff, ...(updated.tariff || {}) },
-            })
-          : v
+        String(v.id) === String(id) ? { ...v, name } : v
       );
       saveVehicles(next);
       set({ vehicles: next });
-    },
-
-    duplicateVehicle: (id) => {
-      const src = get().vehicles.find((v) => String(v.id) === String(id));
-      if (!src) return null;
-      const copy = normalizeVehicle({
-        ...src,
-        id: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: `${src.name} (Copy)`,
-        tariff: { ...src.tariff },
-      });
-      const next = [...get().vehicles, copy];
-      saveVehicles(next);
-      set({ vehicles: next, selectedVehicleId: copy.id });
-      return copy;
     },
 
     toggleVehicleActive: (id) => {
@@ -160,15 +141,13 @@ export const useVehicleStore = create((set, get) => {
       if (!Array.isArray(list)) return;
       const normalized = list.map(normalizeVehicle);
       saveVehicles(normalized);
-      set({
-        vehicles: normalized,
-        selectedVehicleId: normalized.find((v) => v.is_active)?.id || '',
-      });
+      set({ vehicles: normalized, selectedVehicleId: '' });
     },
 
-    clearVehicles: () => {
-      saveVehicles([]);
-      set({ vehicles: [], selectedVehicleId: '' });
+    resetPredefinedVehicles: () => {
+      const preset = buildPredefinedVehicles();
+      saveVehicles(preset);
+      set({ vehicles: preset, selectedVehicleId: '' });
     },
   };
 });

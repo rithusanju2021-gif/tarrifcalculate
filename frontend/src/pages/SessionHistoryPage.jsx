@@ -10,9 +10,9 @@ import {
   Info,
 } from 'lucide-react';
 import { useSessionHistoryStore } from '../store/useSessionHistoryStore';
+import { useLocalSightseeingStore } from '../store/useLocalSightseeingStore';
 import { useOneDayStore } from '../store/useOneDayStore';
 import { useMultiDayStore } from '../store/useMultiDayStore';
-import { useVehicleStore } from '../store/useVehicleStore';
 import ConfirmModal from '../components/common/ConfirmModal';
 import {
   downloadQuotationPdf,
@@ -23,11 +23,12 @@ import {
 
 export default function SessionHistoryView({ setActiveTab }) {
   const { entries, removeEntry, clearHistory } = useSessionHistoryStore();
+  const loadSightseeing = useLocalSightseeingStore((s) => s.loadFromHistory);
+  const clearSightseeing = useLocalSightseeingStore((s) => s.clearSession);
   const loadOneDay = useOneDayStore((s) => s.loadFromHistory);
   const clearOneDay = useOneDayStore((s) => s.clearSession);
   const loadMultiDay = useMultiDayStore((s) => s.loadFromHistory);
   const clearMultiDay = useMultiDayStore((s) => s.clearSession);
-  const selectVehicle = useVehicleStore((s) => s.selectVehicle);
 
   const [copiedId, setCopiedId] = useState(null);
   const [notice, setNotice] = useState('');
@@ -35,8 +36,10 @@ export default function SessionHistoryView({ setActiveTab }) {
   const [pendingDelete, setPendingDelete] = useState(null);
 
   const handleOpen = (entry) => {
-    if (entry.vehicleId) selectVehicle(entry.vehicleId);
-    if (entry.type === 'oneday') {
+    if (entry.type === 'local_sightseeing') {
+      loadSightseeing(entry.snapshot);
+      setActiveTab('sightseeing');
+    } else if (entry.type === 'oneday') {
       loadOneDay(entry.snapshot);
       setActiveTab('oneday');
     } else {
@@ -94,8 +97,8 @@ export default function SessionHistoryView({ setActiveTab }) {
             <div key={entry.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                 <div style={{ minWidth: 0 }}>
-                  <span className={`badge ${entry.type === 'oneday' ? 'badge-gold' : 'badge-purple'}`} style={{ marginBottom: '4px' }}>
-                    {entry.type === 'oneday' ? 'One-Day' : `Multi-Day (${entry.daysCount || 1}d)`}
+                  <span className={`badge ${entry.type === 'local_sightseeing' ? 'badge-live' : entry.type === 'oneday' ? 'badge-gold' : 'badge-purple'}`} style={{ marginBottom: '4px' }}>
+                    {entry.type === 'local_sightseeing' ? 'Local Sightseeing' : entry.type === 'oneday' ? 'One-Day' : `Multi-Day (${entry.daysCount || 1}d)`}
                   </span>
                   <h2 style={{ fontSize: '0.96rem', fontWeight: 700, wordBreak: 'break-word' }}>{entry.title}</h2>
                 </div>
@@ -156,7 +159,7 @@ export default function SessionHistoryView({ setActiveTab }) {
         message="This clears your active One-Day draft, Multi-Day draft, and Session History (sessionStorage). Configured fleet tariffs & letterhead (localStorage) are NOT affected."
         confirmLabel="Clear Session"
         onCancel={() => setConfirmClearAll(false)}
-        onConfirm={() => { clearHistory(); clearOneDay(); clearMultiDay(); setConfirmClearAll(false); }}
+        onConfirm={() => { clearHistory(); clearSightseeing(); clearOneDay(); clearMultiDay(); setConfirmClearAll(false); }}
       />
     </div>
   );

@@ -7,15 +7,17 @@ import {
   SlidersHorizontal,
   History,
   MapPin,
+  Compass,
 } from 'lucide-react';
 import { useSessionHistoryStore } from '../store/useSessionHistoryStore';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', sublabel: 'Overview & Quick Actions', icon: LayoutDashboard },
+  { id: 'sightseeing', label: 'Local Sightseeing', sublabel: 'Independent Local Module', icon: Compass },
   { id: 'oneday', label: 'One-Day Trip', sublabel: 'Stops & Day Quotation', icon: Navigation },
   { id: 'multiday', label: 'Multi-Day Tour', sublabel: 'Custom Tour Packages', icon: CalendarDays },
-  { id: 'vehicles', label: 'Vehicles', sublabel: 'Fleet & Configurable Rates', icon: Car },
-  { id: 'tariffs', label: 'Tariff Settings', sublabel: 'Rules, Formulas & Backup', icon: SlidersHorizontal },
+  { id: 'vehicles', label: 'Vehicles', sublabel: 'Names Only (Manual Rates)', icon: Car },
+  { id: 'tariffs', label: 'Tariff Settings', sublabel: 'Destinations, Rules & Backup', icon: SlidersHorizontal },
   { id: 'history', label: 'Session History', sublabel: 'Current Tab Quotes', icon: History },
 ];
 
@@ -113,7 +115,7 @@ export default function Sidebar({ activeTab, setActiveTab }) {
           <MapPin size={14} />
           <span>Service Coverage</span>
         </div>
-        Tamil Nadu, Kerala, Karnataka, Andhra Pradesh, Telangana &amp; Puducherry
+        Tamil Nadu, Kerala &amp; Tirupati (Interstate) + Custom Locations
       </div>
     </aside>
   );

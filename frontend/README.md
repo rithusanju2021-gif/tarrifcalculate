@@ -30,8 +30,8 @@ Responsive React 19 + Vite 8 + Zustand SPA (`version: 3.2.0`) configured for **V
 npm install
 Copy-Item .env.example .env.local
 npm run dev      # http://localhost:5173
-npm test         # 28 unit & parity tests passing
-npm run lint     # oxlint (0 errors / 0 warnings across 48 files)
+npm test         # 30 unit & parity tests passing
+npm run lint     # oxlint (0 errors / 0 warnings across 54 files)
 npm run build    # outputs frontend/dist/
 ```
 

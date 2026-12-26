@@ -447,10 +447,16 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
     customer = payload.get("customer") or {}
     details = payload.get("details") or {}
     is_multiday = bool(payload.get("is_multiday"))
+    tour_type_raw = str(payload.get("tour_type") or details.get("tour_type") or "").strip().lower()
+    if tour_type_raw == "local_sightseeing":
+        tour_type_label = "Local Sightseeing"
+    elif is_multiday or tour_type_raw == "multi_day":
+        tour_type_label = "Multi-Day Tour Package"
+    else:
+        tour_type_label = "One-Day Trip"
     title = str(payload.get("title") or "Tour Quotation")
     vehicle_name = str(payload.get("vehicle_name") or "Tourist Vehicle")
     vehicle_type = str(payload.get("vehicle_type") or "")
-    seating = payload.get("seating_capacity")
     total_km = _safe_float(payload.get("total_km"))
     total_cost = _safe_float(payload.get("total_cost"))
 
@@ -472,11 +478,8 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
     story.append(Paragraph(_esc(" | ".join(contact_parts)), s_meta))
     story.append(HRFlowable(width="100%", thickness=1.4, color=accent, spaceBefore=4, spaceAfter=6))
 
-    # 2. Customer, Trip & Vehicle Overview
-    veh_label = vehicle_name
-    if vehicle_type or seating:
-        meta_bits = [b for b in [vehicle_type, f"{seating} Seater" if seating else ""] if b]
-        veh_label = f"{vehicle_name} ({', '.join(meta_bits)})"
+    # 2. Customer, Trip & Vehicle Overview (NO seating capacity rendered!)
+    veh_label = f"{vehicle_name} ({vehicle_type})" if vehicle_type else vehicle_name
 
     generated_str = datetime.now().strftime("%d %b %Y, %I:%M %p")
     overview_rows = [
@@ -485,7 +488,7 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
             Paragraph(f"<b>Generated:</b> {_esc(generated_str)}", s_body),
         ],
         [
-            Paragraph(f"<b>Tour Type:</b> {'Multi-Day Tour Package' if is_multiday else 'One-Day Trip'}", s_body),
+            Paragraph(f"<b>Tour Type:</b> {_esc(tour_type_label)}", s_body),
             Paragraph(f"<b>Vehicle:</b> {_esc(veh_label)}", s_body),
         ],
         [
@@ -828,6 +831,13 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
     customer = payload.get("customer") or {}
     details = payload.get("details") or {}
     is_multiday = bool(payload.get("is_multiday"))
+    tour_type_raw = str(payload.get("tour_type") or details.get("tour_type") or "").strip().lower()
+    if tour_type_raw == "local_sightseeing":
+        tour_type_label = "Local Sightseeing"
+    elif is_multiday or tour_type_raw == "multi_day":
+        tour_type_label = "Multi-Day Tour Package"
+    else:
+        tour_type_label = "One-Day Trip"
     title = str(payload.get("title") or "Tour Quotation")
     vehicle_name = str(payload.get("vehicle_name") or "Tourist Vehicle")
     total_km = _safe_float(payload.get("total_km"))
@@ -844,7 +854,7 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
 
     lines.extend([
         "------------------------",
-        f"*Trip Type:* {'Multi-Day Tour Package' if is_multiday else 'One-Day Trip'}",
+        f"*Trip Type:* {tour_type_label}",
         f"*Trip:* {title}",
         f"*Vehicle:* {vehicle_name}",
         f"*Total Distance:* {format_km_precise(total_km)} km",

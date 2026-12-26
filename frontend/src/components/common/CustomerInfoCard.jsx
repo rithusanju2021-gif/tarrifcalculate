@@ -5,19 +5,16 @@ export default function CustomerInfoCard({
   customer,
   onChangeField,
   showReturnDate = false,
-  maxPassengers = null,
 }) {
   const [expanded, setExpanded] = useState(false);
   const hasAny = Boolean(customer.name || customer.phone || customer.pickup_date);
 
-  const paxNum = customer.passengers ? parseInt(customer.passengers, 10) : null;
   const dateOrderInvalid = Boolean(
     showReturnDate &&
       customer.pickup_date &&
       customer.return_date &&
       customer.return_date < customer.pickup_date
   );
-  const paxExceedsVehicle = Boolean(maxPassengers && paxNum && paxNum > maxPassengers);
 
   return (
     <div className="card no-print">
@@ -39,8 +36,8 @@ export default function CustomerInfoCard({
           <span style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-heading)', minWidth: 0 }}>
             Customer &amp; Trip Information
           </span>
-          <span className={`badge ${dateOrderInvalid || paxExceedsVehicle ? 'badge-error' : 'badge-gold'}`} style={{ fontSize: '0.66rem' }}>
-            {dateOrderInvalid || paxExceedsVehicle ? 'Check' : hasAny ? customer.name || customer.pickup_date || 'Filled' : 'For Quotation'}
+          <span className={`badge ${dateOrderInvalid ? 'badge-error' : 'badge-gold'}`} style={{ fontSize: '0.66rem' }}>
+            {dateOrderInvalid ? 'Check' : hasAny ? customer.name || customer.pickup_date || 'Filled' : 'For Quotation'}
           </span>
         </div>
         {expanded ? <ChevronUp size={17} color="var(--text-muted)" /> : <ChevronDown size={17} color="var(--text-muted)" />}
@@ -48,17 +45,10 @@ export default function CustomerInfoCard({
 
       {expanded && (
         <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '11px' }}>
-          {(dateOrderInvalid || paxExceedsVehicle) && (
+          {dateOrderInvalid && (
             <div className="alert-bar alert-warn" role="alert" style={{ marginBottom: 0 }}>
               <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
-              <div>
-                {dateOrderInvalid && <div>Return date cannot be earlier than pickup date.</div>}
-                {paxExceedsVehicle && (
-                  <div>
-                    Passenger count ({paxNum}) exceeds selected vehicle capacity ({maxPassengers} seats).
-                  </div>
-                )}
-              </div>
+              <div>Return date cannot be earlier than pickup date.</div>
             </div>
           )}
 

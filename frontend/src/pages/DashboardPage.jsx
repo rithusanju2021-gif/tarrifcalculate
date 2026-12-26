@@ -4,48 +4,42 @@ import {
   CalendarDays,
   Car,
   History,
-  SlidersHorizontal,
   ArrowRight,
   Server,
   RefreshCw,
   Route,
   ExternalLink,
+  Compass,
+  MapPin,
 } from 'lucide-react';
 import { useVehicleStore } from '../store/useVehicleStore';
+import { useLocalSightseeingStore } from '../store/useLocalSightseeingStore';
 import { useOneDayStore } from '../store/useOneDayStore';
 import { useMultiDayStore } from '../store/useMultiDayStore';
+import { useDestinationStore } from '../store/useDestinationStore';
 import { useSessionHistoryStore } from '../store/useSessionHistoryStore';
-import DistanceBadge from '../components/common/DistanceBadge';
 import { formatINR, formatKm } from '../services/exportService';
-
-const METHOD_NAMES = {
-  km_wise: 'KM-Based',
-  day_rent: 'Day-Rent',
-  day_rent_fuel: 'Day-Rent',
-  per_km: 'KM-Based',
-  per_km_flat: 'KM-Based',
-  fixed_daily: 'Day-Rent',
-  hybrid: 'Day-Rent',
-  custom: 'Day-Rent',
-  legacy_fuel: 'Day-Rent',
-};
 
 export default function DashboardOverview({ setActiveTab, backendStatus, onRefreshHealth }) {
   const vehicles = useVehicleStore((s) => s.vehicles);
-  const selectedVehicle = useVehicleStore((s) => s.getSelectedVehicle)();
-  const selectVehicle = useVehicleStore((s) => s.selectVehicle);
+  const sightseeing = useLocalSightseeingStore();
   const oneDay = useOneDayStore();
   const multiDay = useMultiDayStore();
+  const customDestCount = useDestinationStore((s) => s.customDestinations.length);
+  const allDestCount = useDestinationStore((s) => s.getAllDestinations)().length;
   const history = useSessionHistoryStore((s) => s.entries);
 
   const activeVehicles = vehicles.filter((v) => v.is_active);
-  const oneDayCalc = oneDay.getCalculation(selectedVehicle?.tariff, selectedVehicle?.name).result;
-  const multiDayCalc = multiDay.getTourTotals(selectedVehicle?.tariff);
+  const lsCalc = sightseeing.getCalculation().result;
+  const oneDayCalc = oneDay.getCalculation(null, oneDay.vehicleName || 'Vehicle').result;
+  const multiDayCalc = multiDay.getTourTotals(null, multiDay.vehicleName || 'Vehicle');
   const recentQuotes = history.slice(0, 4);
 
   const handleOpenRecent = (entry) => {
-    if (entry.vehicleId) selectVehicle(entry.vehicleId);
-    if (entry.type === 'oneday') {
+    if (entry.type === 'local_sightseeing') {
+      sightseeing.loadFromHistory(entry.snapshot);
+      setActiveTab('sightseeing');
+    } else if (entry.type === 'oneday') {
       oneDay.loadFromHistory(entry.snapshot);
       setActiveTab('oneday');
     } else {
@@ -74,11 +68,15 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
             Rithish Tours &amp; Travels — Tariff Workspace
           </h1>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', maxWidth: '640px' }}>
-            Create any One-Day Trip or Multi-Day Tour with your own locations, vehicles, distances, rates, and mixed KM-Based / Day-Rent calculations.
+            Predefined Tamil Nadu &amp; Kerala destination names + vehicle names only. Enter rates manually for every Local Sightseeing, One-Day Trip, or Multi-Day Tour quotation.
           </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          <button type="button" className="btn-secondary" onClick={() => setActiveTab('sightseeing')}>
+            <Compass size={15} />
+            <span>Local Sightseeing</span>
+          </button>
           <button type="button" className="btn-primary" onClick={() => setActiveTab('oneday')}>
             <Navigation size={15} />
             <span>One-Day Trip</span>
@@ -94,14 +92,14 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
       <div className="grid-kpi" style={{ marginBottom: '16px' }}>
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <span className="label-text" style={{ marginBottom: 0 }}>Active Fleet</span>
-            <Car size={16} color="var(--accent-gold)" />
+            <span className="label-text" style={{ marginBottom: 0 }}>Local Sightseeing</span>
+            <Compass size={16} color="var(--accent-cyan)" />
           </div>
-          <div className="tabular" style={{ fontSize: '1.55rem', fontWeight: 800, color: 'var(--text-heading)' }}>
-            {activeVehicles.length} <span style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--text-muted)' }}>/ {vehicles.length}</span>
+          <div className="tabular" style={{ fontSize: '1.42rem', fontWeight: 800, color: 'var(--text-heading)' }}>
+            ₹{formatINR(lsCalc.final_amount)}
           </div>
-          <button type="button" onClick={() => setActiveTab('vehicles')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-gold)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            Manage vehicles <ArrowRight size={12} />
+          <button type="button" onClick={() => setActiveTab('sightseeing')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-cyan)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className="tabular">{formatKm(lsCalc.total_distance_km)} km</span> <ArrowRight size={12} />
           </button>
         </div>
 
@@ -113,10 +111,9 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
           <div className="tabular" style={{ fontSize: '1.42rem', fontWeight: 800, color: 'var(--text-heading)' }}>
             ₹{formatINR(oneDayCalc.final_amount)}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            <span className="tabular">{formatKm(oneDay.totalKm)} km</span>
-            {oneDay.routeSource && <DistanceBadge source={oneDay.routeSource} />}
-          </div>
+          <button type="button" onClick={() => setActiveTab('oneday')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-emerald)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className="tabular">{formatKm(oneDayCalc.total_distance_km)} km</span> <ArrowRight size={12} />
+          </button>
         </div>
 
         <div className="card">
@@ -135,12 +132,12 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
             <span className="label-text" style={{ marginBottom: 0 }}>Session Quotes</span>
-            <History size={16} color="var(--accent-cyan)" />
+            <History size={16} color="var(--accent-gold)" />
           </div>
           <div className="tabular" style={{ fontSize: '1.55rem', fontWeight: 800, color: 'var(--text-heading)' }}>
             {history.length}
           </div>
-          <button type="button" onClick={() => setActiveTab('history')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-cyan)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          <button type="button" onClick={() => setActiveTab('history')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-gold)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             Open session history <ArrowRight size={12} />
           </button>
         </div>
@@ -148,63 +145,31 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
 
       {/* Main Content Grid */}
       <div className="grid-2col-calc">
-        {/* Left: Fleet Tariff Snapshot + Recent Quotations */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          {/* Vehicle Names Only (NO capacity, NO rates!) */}
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-              <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Fleet Tariff Overview</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <Car size={16} color="var(--accent-gold)" />
+                <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Vehicle Names ({activeVehicles.length})</h2>
+              </div>
               <button type="button" className="btn-secondary" style={{ minHeight: '32px', padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => setActiveTab('vehicles')}>
-                <SlidersHorizontal size={13} /> Edit Rates
+                Manage Names
               </button>
             </div>
-
-            <div className="desktop-only-table data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Vehicle</th>
-                    <th>Seats</th>
-                    <th>Day Rent</th>
-                    <th>Incl. KM</th>
-                    <th>Extra/KM</th>
-                    <th>Bata</th>
-                    <th>Defaults</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeVehicles.map((v) => (
-                    <tr key={v.id}>
-                      <td style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{v.name}</td>
-                      <td className="tabular">{v.seating_capacity}</td>
-                      <td className="tabular">₹{formatINR(v.tariff.day_rent)}</td>
-                      <td className="tabular">{v.tariff.included_km} km</td>
-                      <td className="tabular">₹{v.tariff.extra_km_rate}</td>
-                      <td className="tabular">₹{formatINR(v.tariff.driver_bata)}</td>
-                      <td style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                        1D: {METHOD_NAMES[v.tariff.one_day_tariff_method]}<br />
-                        MD: {METHOD_NAMES[v.tariff.multi_day_tariff_method]}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mobile-only-cards">
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
               {activeVehicles.map((v) => (
-                <div key={`mv-${v.id}`} className="card-inset" style={{ fontSize: '0.8rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: 'var(--text-heading)' }}>
-                    <span>{v.name}</span>
-                    <span>{v.seating_capacity} Seats</span>
-                  </div>
-                  <div style={{ color: 'var(--text-secondary)', marginTop: '3px' }}>
-                    Rent ₹{formatINR(v.tariff.day_rent)} • {v.tariff.included_km} km incl. • Extra ₹{v.tariff.extra_km_rate}/km • Bata ₹{v.tariff.driver_bata}
-                  </div>
-                </div>
+                <span key={v.id} className="badge badge-manual" style={{ fontSize: '0.76rem', padding: '5px 10px' }}>
+                  {v.name}
+                </span>
               ))}
             </div>
+            <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '9px' }}>
+              No seating capacity or predefined tariff rates are stored. Enter rates manually in each calculator.
+            </p>
           </div>
 
+          {/* Recent Quotations */}
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
               <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Recent Quotations (This Session)</h2>
@@ -216,7 +181,7 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
             </div>
             {recentQuotes.length === 0 ? (
               <div className="card-inset" style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
-                No quotations saved in this browser tab yet. Calculate a trip and click &ldquo;Save to Session History&rdquo;.
+                No quotations saved in this browser tab yet. Calculate a trip and click &ldquo;Save&rdquo;.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -225,7 +190,8 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-heading)' }}>{entry.title}</div>
                       <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                        {entry.vehicleName} • {formatKm(entry.totalKm)} km • {entry.type === 'oneday' ? 'One-Day' : `${entry.daysCount || 1} Days`}
+                        {entry.vehicleName} • {formatKm(entry.totalKm)} km •{' '}
+                        {entry.type === 'local_sightseeing' ? 'Local Sightseeing' : entry.type === 'oneday' ? 'One-Day' : `${entry.daysCount || 1} Days`}
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -241,8 +207,33 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
           </div>
         </div>
 
-        {/* Right: Connectivity, Routing Status & Quick Storage */}
+        {/* Right: Connectivity, Destinations & Storage */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          <div className="card">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <MapPin size={16} color="var(--accent-gold)" />
+                <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Destination Database</h2>
+              </div>
+              <button type="button" className="btn-secondary" style={{ minHeight: '30px', padding: '3px 9px', fontSize: '0.73rem' }} onClick={() => setActiveTab('tariffs')}>
+                Manage
+              </button>
+            </div>
+            <div className="card-inset" style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Total Destinations</span>
+                <strong className="tabular">{allDestCount}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Custom Added</span>
+                <strong className="tabular">{customDestCount}</strong>
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                Tamil Nadu, Kerala &amp; Tirupati (interstate) — names only, zero fixed distances or tariffs.
+              </div>
+            </div>
+          </div>
+
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
@@ -261,53 +252,20 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
-                <span style={{ color: 'var(--text-muted)' }}>API Version</span>
-                <strong>{backendStatus?.version || '—'}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Permanent Database</span>
                 <strong>None (Stateless)</strong>
               </div>
             </div>
-            {backendStatus?.error && (
-              <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '7px', overflowWrap: 'anywhere' }}>{backendStatus.error}</p>
-            )}
           </div>
 
           <div className="card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '8px' }}>
               <Route size={16} color="var(--accent-emerald)" />
-              <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Routing &amp; Geocoding Status</h2>
+              <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Routing Status</h2>
             </div>
-            <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Distance Engine</span>
-                <span className={`badge ${backendStatus?.routingStatus === 'configured' ? 'badge-live' : 'badge-gold'}`}>
-                  {backendStatus?.routingStatus === 'configured' ? 'OSRM Ready' : 'Direct OSRM'}
-                </span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Location Search</span>
-                <strong>Manual + Global OSM</strong>
-              </div>
-              {backendStatus?.cache?.routes && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Route Cache</span>
-                  <strong className="tabular">
-                    {backendStatus.cache.routes.entries} routes ({backendStatus.cache.routes.hits} hits)
-                  </strong>
-                </div>
-              )}
+            <div className="card-inset" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              OSRM road distances with automatic fallback &amp; manual KM entry. All 3 modules keep independent state.
             </div>
-          </div>
-
-          <div className="card">
-            <h2 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: '8px' }}>Persistence at a Glance</h2>
-            <ul style={{ paddingLeft: '17px', fontSize: '0.81rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <li><strong>Page refresh:</strong> Active drafts, session quotes, fleet tariffs &amp; letterhead stay.</li>
-              <li><strong>Tab close:</strong> Active drafts &amp; session history clear (<code>sessionStorage</code>).</li>
-              <li><strong>Browser restart:</strong> Fleet tariffs, letterhead &amp; theme remain (<code>localStorage</code>).</li>
-            </ul>
           </div>
         </div>
       </div>

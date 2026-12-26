@@ -34,13 +34,13 @@ export const SUPPORTED_METHODS = [
 export function normalizeToTwoMethods(method) {
   const m = String(method || '').trim().toLowerCase();
   if (m === 'km_wise' || m === 'per_km' || m === 'per_km_flat') return 'km_wise';
-  return 'day_rent';
+  return 'day_rent_fuel';
 }
 
 export function getMethodShortLabel(tariffMethod, legacyAppliedMethod, isManualOverride = false) {
   if (tariffMethod === 'km_wise') return 'KM-Based';
-  if (tariffMethod === 'day_rent') return 'Day-Rent';
-  if (tariffMethod === 'day_rent_fuel') return 'Day-Rent (Fuel)';
+  if (tariffMethod === 'day_rent_fuel') return 'Day-Rent';
+  if (tariffMethod === 'day_rent') return 'Day-Rent (Incl. KM)';
   if (tariffMethod === 'per_km') return 'Per-KM (Min)';
   if (tariffMethod === 'per_km_flat') return 'Per-KM (Flat)';
   if (tariffMethod === 'fixed_daily') return 'Fixed Daily';

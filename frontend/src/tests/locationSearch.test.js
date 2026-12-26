@@ -39,3 +39,27 @@ test('validateCustomDestination requires matching coordinates or both blank', ()
     name: 'My Village',
   });
 });
+
+test('TN_KERALA_DESTINATIONS covers every requested destination with zero distances/tariffs', async () => {
+  const { TN_KERALA_DESTINATIONS } = await import('../data/destinations.js');
+  const names = new Set(TN_KERALA_DESTINATIONS.map((d) => d.name));
+  const required = [
+    'Madurai', 'Chennai', 'Coimbatore', 'Ooty', 'Kodaikanal', 'Rameswaram', 'Kanyakumari',
+    'Tirunelveli', 'Thoothukudi', 'Trichy', 'Thanjavur', 'Kumbakonam', 'Chidambaram',
+    'Velankanni', 'Nagapattinam', 'Thiruvannamalai', 'Vellore', 'Yercaud', 'Salem', 'Erode',
+    'Tiruppur', 'Dindigul', 'Sivaganga', 'Karaikudi', 'Chettinad', 'Courtallam', 'Hogenakkal',
+    'Mahabalipuram', 'Kanchipuram', 'Tirupati',
+    'Munnar', 'Kochi', 'Ernakulam', 'Alleppey', 'Kumarakom', 'Thekkady', 'Wayanad', 'Kozhikode',
+    'Thrissur', 'Guruvayur', 'Trivandrum', 'Kovalam', 'Varkala', 'Kollam', 'Palakkad', 'Kannur',
+    'Kasaragod', 'Athirappilly', 'Vagamon', 'Sabarimala', 'Bekal', 'Idukki',
+  ];
+  for (const r of required) {
+    assert.ok(names.has(r), `Missing destination: ${r}`);
+  }
+  assert.equal(TN_KERALA_DESTINATIONS.length, 52);
+  for (const d of TN_KERALA_DESTINATIONS) {
+    assert.equal(d.distance_km, undefined);
+    assert.equal(d.tariff, undefined);
+    assert.equal(d.day_rent, undefined);
+  }
+});

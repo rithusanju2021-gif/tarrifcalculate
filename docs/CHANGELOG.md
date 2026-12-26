@@ -1,5 +1,29 @@
 # Changelog — RTTTarrif
 
+## Predefined TN/KL Destinations, Separate Local Sightseeing & Manual-Rate Vehicle Names — 2026-12-26 (Package `APP_VERSION` kept at `3.2.0`)
+
+### Added
+- **Predefined Tamil Nadu & Kerala destination database (`TN_KERALA_DESTINATIONS`, 52 unique entries):** 29 Tamil Nadu destinations, Tirupati (interstate), and 22 unique Kerala destinations — names and coordinates for dynamic routing only (zero predefined distances or tariffs). Persisted custom destination CRUD via `useDestinationStore.js` (`rtt_custom_destinations_v1`) and `DestinationManager.jsx` inside Tariff Settings.
+- **State-grouped searchable `LocationInput.jsx`:** Groups matches by `Tamil Nadu`, `Kerala`, `Andhra Pradesh (Interstate)`, and `Custom (...)`, opens on focus/click, keeps explicit `Search OSM`, `Coords`, and manual `Add` fallback.
+- **Independent `Local Sightseeing` module:** `useLocalSightseeingStore.js` (`rtt_local_sightseeing_v1`), `LocalSightseeingCalculator.jsx`, and lazy-loaded `LocalSightseeingPage.jsx` with its own tab (`sightseeing`), stops CRUD, manual local sightseeing KM + optional auto OSRM routing, `Kilometre Basis` / `Day Rent Basis`, driver batta, fuel, expenses, Quotation Preview, WhatsApp, Print, Session History (`type: 'local_sightseeing'`), and separate PDF export (`tour_type: 'local_sightseeing'`).
+- **Predefined vehicle names list (11 names, zero capacity, zero rates):** `Swift Dzire`, `Toyota Etios`, `Maruti Ertiga`, `Toyota Innova`, `Toyota Innova Crysta`, `Toyota Innova Hycross`, `Tempo Traveller`, `Force Urbania`, `Mini Bus`, `Bus`, `Other / Custom Vehicle` (`rtt_vehicles_v4`) plus reusable searchable `VehicleSelect.jsx` across all three modules.
+- **Direct Multi-Day `Number of Days` selector (`setDayCount`):** Input + `Set Days` control at the top of Multi-Day Tour supports setting `2`, `5`, `10`, etc. (preserving existing days when growing, confirming before removing trailing days when shrinking).
+- Optional `tour_type: "local_sightseeing" | "one_day" | "multi_day"` field on `ExportQuotationRequest` (backward-compatible with `is_multiday`).
+
+### Changed & Fixed
+- **Strict manual rates everywhere:** `TariffPanel.jsx` and all three calculators expose **Kilometre Basis (`km_wise`)** and **Day Rent Basis (`day_rent_fuel`: `Days × Day Rent + Total KM × Fuel Rate/KM + Batta + Expenses`)** with `0` defaults and zero preloaded sample rates (`rtt_oneday_session_v4`, `rtt_multiday_session_v4`). Legacy `day_rent` (`included_km`) stays in `SUPPORTED_METHODS` for API compatibility.
+- **Zero seating capacity across UI & exports:** Removed `seating_capacity`, `Seats`, `Seater`, and `maxPassengers` display/checks from `DashboardPage`, `VehicleManager`, `VehicleSelect`, `CustomerInfoCard`, all three calculators, `QuotationPreviewModal`, `exportService.js`, and `quotation_service.py`.
+- **Module isolation:** Removed `local_sightseeing_km` UI input from Multi-Day Tour and forced `0` in `getTourTotals`; One-Day keeps optional within-trip local KM clearly separated from the Local Sightseeing module.
+- Added `onClick` dropdown open handling in `LocationInput` / `VehicleSelect` and refactored `LocationInput` offset computation to pure `reduce` (0 `oxlint` warnings across 54 files).
+- Updated `useDestinationStore.js`, `Sidebar.jsx`, `MobileNav.jsx` (7 touch-friendly tabs), `DashboardPage.jsx`, `SessionHistoryPage.jsx`, and `TariffSettingsPage.jsx`.
+
+### Verified
+- `scripts/verify-all.ps1` + post-fix build: **37 backend pytest passed**, **30 frontend Node tests passed**, **0 oxlint warnings/errors** (`54` files), clean Vite build (`1.34s`, zero `[INEFFECTIVE_DYNAMIC_IMPORT]` warning), **`102 === 102`** catalog parity, **`DIST_CHECK_OK`**.
+- Headless Chrome E2E (`verify_v6_e2e.mjs`): **ALL_V6_E2E_PASSED** (all 14 scenarios including `2→5→10` days, Delete Day 1, custom vehicle & destination CRUD, Local Sightseeing isolation, reload persistence, `320/320`, `375/375`, `768/761`, `1366/1359`, `consoleErrors: []`, `pageErrors: []`).
+- Visual PDF checks: `v6_local_sightseeing.pdf` (`1` page, `Rs. 2,910.00`), `v6_oneday.pdf` (`1` page, `Rs. 4,950.00`), `v6_multiday_10days.pdf` (`2` balanced pages, `Rs. 53,650.00`).
+
+---
+
 ## User-Driven Clean Slate, Flexible Two-Method Engine & `activeDayId` Fix — 2026-12-26 (Package `APP_VERSION` kept at `3.2.0`)
 
 ### Added

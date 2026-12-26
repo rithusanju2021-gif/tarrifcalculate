@@ -5,6 +5,7 @@ import { useVehicleStore } from '../store/useVehicleStore';
 import { validateConfigBackup } from '../utils/validators';
 import { APP_CONFIG } from '../config/env';
 import ConfirmModal from '../components/common/ConfirmModal';
+import DestinationManager from '../components/common/DestinationManager';
 
 export default function TariffSettingsView() {
   const { company, updateCompany, replaceSettings, resetSettings } = useSettingsStore();
@@ -120,29 +121,32 @@ export default function TariffSettingsView() {
         </div>
       </div>
 
+      {/* Predefined & Custom Destination Database */}
+      <DestinationManager />
+
       {/* Formula Reference */}
       <div className="card" style={{ marginBottom: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '12px' }}>
           <BookOpen size={16} color="var(--accent-gold)" />
-          <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Tariff Calculation Rules (Exact Paise Precision)</h2>
+          <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Tariff Calculation Rules (Manual Rates Every Time)</h2>
         </div>
         <div className="grid-form-2">
           <div className="card-inset">
-            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method A: Kilometer-Based</span>
+            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method A: Kilometre Basis</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(Total KM × Rate/KM) + (Bata/Day × Bata Days) + Toll + Parking + Other/Custom Expenses</code>
+              <code>(Total KM × Rate/KM) + Driver Batta + Additional Charges + Other Expenses</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Supports 0 driver bata days, manual total bata override, and unlimited user-defined expenses.
+              Supports 0 driver bata days, manual total bata override, toll, parking, and custom user-defined expenses.
             </p>
           </div>
           <div className="card-inset">
-            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method B: Day-Rent-Based</span>
+            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method B: Day Rent Basis</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(Daily Rent × Rental Days) + (max(0, Total KM − Included KM) × Extra KM Rate) + Driver Batta + Expenses</code>
+              <code>(Days × Day Rent) + (Total KM × Fuel Rate/KM) + Driver Batta + Additional Charges + Other Expenses</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Included KM can apply <strong>Per Day</strong> (× rental days) or to the <strong>Entire Trip</strong>. Multi-day tours can mix both methods freely.
+              No rates are ever preloaded. Multi-day tours can freely mix Kilometre Basis and Day Rent Basis per day.
             </p>
           </div>
         </div>

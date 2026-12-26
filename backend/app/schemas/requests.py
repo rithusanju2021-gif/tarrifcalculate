@@ -311,6 +311,7 @@ class ExportQuotationRequest(BaseModel):
     vehicle_name: str = Field(default="Tourist Vehicle", max_length=120)
     vehicle_type: str = Field(default="", max_length=80)
     seating_capacity: int | None = Field(default=None, ge=1, le=100)
+    tour_type: Literal["local_sightseeing", "one_day", "multi_day"] | None = None
     is_multiday: bool = False
     total_km: float = Field(default=0.0, ge=0.0, le=500_000.0)
     total_cost: float = Field(default=0.0, ge=0.0, le=100_000_000.0)

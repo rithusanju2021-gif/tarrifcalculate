@@ -214,6 +214,8 @@ export function buildLocalWhatsAppText(payload) {
   const customer = payload.customer || {};
   const details = payload.details || {};
   const isMulti = Boolean(payload.is_multiday);
+  const tRaw = String(payload.tour_type || details.tour_type || '').toLowerCase();
+  const tripTypeLabel = tRaw === 'local_sightseeing' ? 'Local Sightseeing' : (isMulti || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
   const totalKm = safeNum(payload.total_km);
   const totalCost = safeNum(payload.total_cost);
 
@@ -226,7 +228,7 @@ export function buildLocalWhatsAppText(payload) {
 
   lines.push(
     '------------------------',
-    `*Trip Type:* ${isMulti ? 'Multi-Day Tour Package' : 'One-Day Trip'}`,
+    `*Trip Type:* ${tripTypeLabel}`,
     `*Trip:* ${payload.title || 'Tour Quotation'}`,
     `*Vehicle:* ${payload.vehicle_name || 'Tourist Vehicle'}`,
     `*Total Distance:* ${formatKm(totalKm)} km`
@@ -471,8 +473,10 @@ export async function downloadQuotationPdf(payload) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.0);
     doc.setTextColor(15, 23, 42);
+    const tRaw = String(payload.tour_type || details.tour_type || '').toLowerCase();
+    const tripTypeLabel = tRaw === 'local_sightseeing' ? 'Local Sightseeing' : (payload.is_multiday || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
     doc.text(`Quotation: ${payload.title || 'Tour Quotation'}`, margin + 6, y + 1);
-    doc.text(`Type: ${payload.is_multiday ? 'Multi-Day Tour Package' : 'One-Day Trip'}`, margin + maxW / 2 + 6, y + 1);
+    doc.text(`Type: ${tripTypeLabel}`, margin + maxW / 2 + 6, y + 1);
     y += 12;
     doc.text(`Vehicle: ${payload.vehicle_name || 'Tourist Vehicle'}`, margin + 6, y + 1);
     doc.text(`Total Distance: ${formatKm(payload.total_km)} km`, margin + maxW / 2 + 6, y + 1);

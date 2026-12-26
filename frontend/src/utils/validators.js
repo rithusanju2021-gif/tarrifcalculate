@@ -45,9 +45,11 @@ export function validateVehicleForm(form) {
   if (!name) errors.push('Vehicle name is required.');
   if (name.length > 120) errors.push('Vehicle name must be 120 characters or fewer.');
 
-  const seats = Number(form?.seating_capacity);
-  if (!Number.isInteger(seats) || seats < 1 || seats > 80) {
-    errors.push('Seating capacity must be a whole number between 1 and 80.');
+  if (form?.seating_capacity !== undefined && form?.seating_capacity !== null && form?.seating_capacity !== '') {
+    const seats = Number(form.seating_capacity);
+    if (!Number.isInteger(seats) || seats < 1 || seats > 80) {
+      errors.push('Seating capacity must be a whole number between 1 and 80.');
+    }
   }
 
   const numericChecks = [
@@ -60,6 +62,7 @@ export function validateVehicleForm(form) {
     ['driver_bata', 'Driver bata'],
   ];
   for (const [key, label] of numericChecks) {
+    if (!(key in (form || {}))) continue;
     const raw = form?.[key];
     if (raw === '' || raw === null || raw === undefined) {
       errors.push(`${label} is required (enter 0 or greater).`);
@@ -71,15 +74,17 @@ export function validateVehicleForm(form) {
     }
   }
 
-  const minDays = Number(form?.min_billing_days);
-  if (!Number.isInteger(minDays) || minDays < 1 || minDays > 365) {
-    errors.push('Minimum billing days must be a whole number between 1 and 365.');
+  if (form?.min_billing_days !== undefined && form?.min_billing_days !== null && form?.min_billing_days !== '') {
+    const minDays = Number(form.min_billing_days);
+    if (!Number.isInteger(minDays) || minDays < 1 || minDays > 365) {
+      errors.push('Minimum billing days must be a whole number between 1 and 365.');
+    }
   }
 
-  if (!VALID_METHODS.has(form?.one_day_tariff_method)) {
+  if (form?.one_day_tariff_method !== undefined && !VALID_METHODS.has(form.one_day_tariff_method)) {
     errors.push('Invalid default one-day tariff method.');
   }
-  if (!VALID_METHODS.has(form?.multi_day_tariff_method)) {
+  if (form?.multi_day_tariff_method !== undefined && !VALID_METHODS.has(form.multi_day_tariff_method)) {
     errors.push('Invalid default multi-day tariff method.');
   }
 

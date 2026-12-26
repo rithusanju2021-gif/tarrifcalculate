@@ -81,6 +81,33 @@ test('buildLocalWhatsAppText renders Day-Rent included KM scope, extra KM & cust
   assert.ok(text.includes('GRAND TOTAL: ₹9,510.00'));
 });
 
+test('buildLocalWhatsAppText renders Local Sightseeing without seating capacity', () => {
+  const calc = calculateTripTariff({
+    actual_km: 80,
+    trip_days: 1,
+    tariff_method: 'day_rent_fuel',
+    day_rent: 1500,
+    fuel_cost_per_km: 12,
+    driver_bata: 300,
+    additional_charges: { parking: 100, other: 50, other_label: 'Entry' },
+  });
+  const text = buildLocalWhatsAppText({
+    title: 'Madurai Local Tour',
+    vehicle_name: 'Toyota Innova Crysta',
+    seating_capacity: 7,
+    tour_type: 'local_sightseeing',
+    is_multiday: false,
+    total_km: 80,
+    total_cost: calc.final_amount,
+    details: { tour_type: 'local_sightseeing', calculation: calc },
+  });
+  assert.ok(text.includes('*Trip Type:* Local Sightseeing'));
+  assert.ok(text.includes('*Vehicle:* Toyota Innova Crysta'));
+  assert.ok(!text.includes('Seater') && !text.includes('Seats'));
+  assert.ok(text.includes('Fuel Charges: ₹960.00'));
+  assert.ok(text.includes('GRAND TOTAL: ₹2,910.00'));
+});
+
 test('buildLocalWhatsAppText renders multi-day day-wise summary & combined expenses', () => {
   const tour = calculateMultiDayTour(
     [

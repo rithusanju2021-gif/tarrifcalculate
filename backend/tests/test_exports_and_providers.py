@@ -77,6 +77,40 @@ def test_whatsapp_day_rent_included_km_and_custom_expenses():
     assert "GRAND TOTAL: ₹9,510.00" in text
 
 
+def test_whatsapp_and_pdf_local_sightseeing_without_capacity():
+    from app.services.quotation_service import generate_quotation_pdf
+
+    calc = calculate_trip_tariff(
+        actual_km=80,
+        trip_days=1,
+        tariff_method="day_rent_fuel",
+        day_rent=1500,
+        fuel_cost_per_km=12,
+        driver_bata=300,
+        additional_charges={"parking": 100, "other": 50, "other_label": "Entry"},
+    )
+    payload = {
+        "title": "Madurai Local Tour",
+        "vehicle_name": "Toyota Innova Crysta",
+        "seating_capacity": 7,
+        "tour_type": "local_sightseeing",
+        "is_multiday": False,
+        "total_km": 80,
+        "total_cost": calc["final_amount"],
+        "details": {"tour_type": "local_sightseeing", "stops": [{"name": "Madurai"}, {"name": "Courtallam"}], "calculation": calc},
+    }
+    text = format_whatsapp_quotation(payload)
+    assert "*Trip Type:* Local Sightseeing" in text
+    assert "Seater" not in text and "Seats" not in text
+    assert "Fuel Charges: ₹960.00" in text
+    assert "GRAND TOTAL: ₹2,910.00" in text
+
+    pdf = generate_quotation_pdf(payload)
+    assert pdf.startswith(b"%PDF-")
+    assert b"/Image" in pdf
+    assert b"Seater" not in pdf
+
+
 def test_whatsapp_multiday_includes_day_wise_and_combined_expenses():
     tour = calculate_multiday_tour(
         days_data=[

@@ -13,7 +13,7 @@ import {
   mergeLegsPreservingValid,
 } from '../utils/itinerary';
 
-const SESSION_KEY = 'rtt_oneday_session_v3';
+const SESSION_KEY = 'rtt_oneday_session_v4';
 
 const EMPTY_CUSTOMER = {
   name: '',
@@ -908,22 +908,22 @@ export const useOneDayStore = create((set, get) => {
         trip_type: includeReturn ? 'round_trip' : 'one_way',
         trip_days: Math.max(1, parseInt(tripDays, 10) || 1),
         bata_days: Math.max(0, parseInt(bataDays, 10) || 0),
-        day_rent: tariffOverrides?.day_rent ?? base.day_rent ?? 0,
-        included_km: tariffOverrides?.included_km ?? base.included_km ?? 0,
-        included_km_scope: includedKmScope || base.included_km_scope || 'per_day',
-        extra_km_rate: tariffOverrides?.extra_km_rate ?? base.extra_km_rate ?? base.km_rate ?? 0,
-        km_rate: tariffOverrides?.km_rate ?? base.km_rate ?? base.extra_km_rate ?? 0,
-        one_way_km_rate: tariffOverrides?.one_way_km_rate ?? base.one_way_km_rate ?? null,
-        round_trip_km_rate: tariffOverrides?.round_trip_km_rate ?? base.round_trip_km_rate ?? null,
-        min_km_per_day: tariffOverrides?.min_km_per_day ?? base.min_km_per_day ?? 0,
-        fuel_cost_per_km: tariffOverrides?.fuel_cost_per_km ?? base.fuel_cost_per_km ?? 0,
-        driver_bata: tariffOverrides?.driver_bata ?? base.driver_bata ?? 0,
+        day_rent: tariffOverrides?.day_rent ?? 0,
+        included_km: tariffOverrides?.included_km ?? 0,
+        included_km_scope: includedKmScope || 'per_day',
+        extra_km_rate: tariffOverrides?.extra_km_rate ?? 0,
+        km_rate: tariffOverrides?.km_rate ?? 0,
+        one_way_km_rate: tariffOverrides?.one_way_km_rate ?? null,
+        round_trip_km_rate: tariffOverrides?.round_trip_km_rate ?? null,
+        min_km_per_day: tariffOverrides?.min_km_per_day ?? 0,
+        fuel_cost_per_km: tariffOverrides?.fuel_cost_per_km ?? 0,
+        driver_bata: tariffOverrides?.driver_bata ?? 0,
         driver_bata_mode: driverBataMode === 'total' ? 'total' : 'daily',
         manual_driver_bata_total: Number(manualDriverBataTotal) || 0,
-        night_charge: tariffOverrides?.night_charge ?? nightCharge ?? base.night_charge ?? 0,
-        discount: tariffOverrides?.discount ?? discount ?? base.discount ?? 0,
-        custom_base_fee: tariffOverrides?.custom_base_fee ?? base.custom_base_fee ?? 0,
-        min_billing_days: tariffOverrides?.min_billing_days ?? base.min_billing_days ?? 1,
+        night_charge: tariffOverrides?.night_charge ?? nightCharge ?? 0,
+        discount: tariffOverrides?.discount ?? discount ?? 0,
+        custom_base_fee: tariffOverrides?.custom_base_fee ?? 0,
+        min_billing_days: tariffOverrides?.min_billing_days ?? 1,
         legacy_sub_method: legacySubMethod,
       };
       return {
