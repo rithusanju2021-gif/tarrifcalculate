@@ -38,7 +38,7 @@ class NominatimGeocodingProvider(GeocodingProvider):
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             return await client.get(url, params=params, headers=headers)
 
-    async def search(self, query: str, limit: int = 8) -> list[GeoResult]:
+    async def search(self, query: str, limit: int = 8, country_codes: str | None = None) -> list[GeoResult]:
         q = (query or "").strip()
         if not q:
             return []
@@ -49,10 +49,11 @@ class NominatimGeocodingProvider(GeocodingProvider):
         params = {
             "q": q,
             "format": "jsonv2",
-            "countrycodes": "in",
             "addressdetails": 1,
             "limit": min(max(1, limit), 10),
         }
+        if country_codes:
+            params["countrycodes"] = country_codes
         headers = {
             "User-Agent": self.user_agent,
             "Accept": "application/json",
@@ -90,13 +91,18 @@ class NominatimGeocodingProvider(GeocodingProvider):
                     or addr.get("district")
                     or ""
                 )
-                state = addr.get("state") or "India"
+                country = addr.get("country") or ""
+                state = addr.get("state") or addr.get("region") or ""
+                place_id = str(item.get("place_id") or "")
+                fallback_display = ", ".join(p for p in [str(name), str(state), str(country)] if p)
                 results.append(
                     GeoResult(
-                        display_name=item.get("display_name") or f"{name}, {state}, India",
+                        display_name=item.get("display_name") or fallback_display or str(name),
                         name=str(name),
                         district=str(district),
                         state=str(state),
+                        country=str(country),
+                        place_id=place_id,
                         lat=lat,
                         lng=lng,
                         source="NOMINATIM",

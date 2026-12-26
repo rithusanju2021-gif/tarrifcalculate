@@ -128,6 +128,35 @@ def test_nominatim_extracts_district_field():
     assert results[0].state == "Tamil Nadu"
 
 
+def test_nominatim_supports_global_locations_and_preserves_place_id():
+    ok_resp = MagicMock(status_code=200)
+    ok_resp.json.return_value = [{
+        "place_id": 987654321,
+        "name": "Marina Bay Sands",
+        "display_name": "Marina Bay Sands, Singapore",
+        "lat": "1.2834",
+        "lon": "103.8607",
+        "type": "hotel",
+        "address": {"country": "Singapore"},
+    }]
+    fake_client = AsyncMock()
+    fake_client.get.return_value = ok_resp
+
+    provider = NominatimGeocodingProvider(
+        base_url="https://nominatim.example.org",
+        user_agent="Test/3.5",
+        throttler=AsyncHostThrottler(0.0),
+        client=fake_client,
+    )
+    results = asyncio.run(provider.search("Marina Bay Sands", limit=5))
+    assert len(results) == 1
+    assert results[0].place_id == "987654321"
+    assert results[0].country == "Singapore"
+    assert results[0].state != "India"
+    call_params = fake_client.get.call_args.kwargs["params"]
+    assert "countrycodes" not in call_params
+
+
 def test_ttl_cache_sweeps_expired_entries():
     cache = TTLCache(ttl_seconds=0.05, max_entries=10)
     cache.set("k1", "v1")

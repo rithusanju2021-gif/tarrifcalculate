@@ -18,6 +18,14 @@ export default function DistanceBadge({ source, error }) {
       </span>
     );
   }
+  if (source === 'NEEDS_RECALCULATION') {
+    return (
+      <span className="badge badge-gold" title="Endpoint location changed — manual distance preserved until you click Recalc or update it">
+        <AlertTriangle size={11} />
+        <span>Needs Recalc</span>
+      </span>
+    );
+  }
   if (source === 'MANUAL') {
     return (
       <span className="badge badge-manual" title="Manually entered road distance">

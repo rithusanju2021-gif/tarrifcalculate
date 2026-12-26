@@ -17,13 +17,15 @@ test('South India search handles aliases, districts, airports, stations & case-i
   assert.ok(filterLocalDestinations('kurnool').some((r) => r.state === 'Andhra Pradesh'));
 });
 
-test('deduplicateLocations collapses duplicate name + district + proximity', () => {
+test('deduplicateLocations collapses duplicate name + district + proximity and keeps different countries', () => {
   const items = [
-    { name: 'Madurai', district: 'Madurai', state: 'Tamil Nadu', lat: 9.9252, lng: 78.1198 },
-    { name: 'Madurai', district: 'Madurai', state: 'Tamil Nadu', lat: 9.9255, lng: 78.1199 },
-    { name: 'Madurai', district: '', state: 'Tamil Nadu', lat: 9.9253, lng: 78.1200 },
+    { name: 'Madurai', district: 'Madurai', state: 'Tamil Nadu', country: 'India', lat: 9.9252, lng: 78.1198 },
+    { name: 'Madurai', district: 'Madurai', state: 'Tamil Nadu', country: 'India', lat: 9.9255, lng: 78.1199 },
+    { name: 'Madurai', district: '', state: 'Tamil Nadu', country: 'India', lat: 9.9253, lng: 78.1200 },
+    { name: 'Victoria', district: '', state: 'British Columbia', country: 'Canada', lat: 48.4284, lng: -123.3656 },
+    { name: 'Victoria', district: '', state: 'Victoria', country: 'Australia', lat: -37.8136, lng: 144.9631 },
   ];
-  assert.equal(deduplicateLocations(items).length, 1);
+  assert.equal(deduplicateLocations(items).length, 3);
 });
 
 test('validateCustomDestination requires matching coordinates or both blank', () => {

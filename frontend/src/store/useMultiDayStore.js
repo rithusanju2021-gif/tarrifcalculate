@@ -11,6 +11,8 @@ import {
   cloneDayWithFreshIds,
   validateStopInput,
   pruneOverridesForStop,
+  markLegsNeedingRecalcForStop,
+  recomputeLegSummary,
   mergeLegsPreservingValid,
 } from '../utils/itinerary';
 
@@ -129,6 +131,7 @@ export const useMultiDayStore = create((set, get) => {
     activeDayIndex: 0,
     isCalculating: false,
     calculatingDayIds: {},
+    recalculatingLegKey: null,
     minBillingDaysOverride: saved?.minBillingDaysOverride ?? null,
     packageAdditionalCharges: saved?.packageAdditionalCharges || EMPTY_CHARGES,
     packageNightCharge: saved?.packageNightCharge ?? 0,
@@ -342,6 +345,8 @@ export const useMultiDayStore = create((set, get) => {
         name: check.name,
         district: check.district,
         state: check.state,
+        country: check.country,
+        place_id: check.place_id,
         lat: check.lat,
         lng: check.lng,
       };
@@ -367,24 +372,36 @@ export const useMultiDayStore = create((set, get) => {
         existing.name !== check.name ||
         existing.lat !== check.lat ||
         existing.lng !== check.lng;
+      const updatedStop = {
+        ...existing,
+        name: check.name,
+        district: check.district,
+        state: check.state,
+        country: check.country,
+        place_id: check.place_id,
+        lat: check.lat,
+        lng: check.lng,
+      };
       const updated = get().days.map((d, i) => {
         if (i !== dayIndex) return d;
-        const stops = d.stops.map((s) =>
-          s.id === stopId
-            ? {
-                ...s,
-                name: check.name,
-                district: check.district,
-                state: check.state,
-                lat: check.lat,
-                lng: check.lng,
-              }
-            : s
-        );
-        const manualOverrides = changed
-          ? pruneOverridesForStop(d.manualOverrides, stopId)
-          : d.manualOverrides;
-        return { ...d, stops, manualOverrides, distanceError: null };
+        const stops = d.stops.map((s) => (s.id === stopId ? updatedStop : s));
+        const markedLegs = changed
+          ? markLegsNeedingRecalcForStop(d.legs, stopId, updatedStop, d.manualOverrides)
+          : d.legs;
+        const summary = recomputeLegSummary(markedLegs);
+        return {
+          ...d,
+          stops,
+          legs: summary.legs,
+          actual_km: summary.totalKm,
+          duration_min: summary.totalDurationMin,
+          routeSource: summary.routeSource,
+          hasRoutingError: summary.hasRoutingError,
+          distanceError:
+            summary.needsRecalcCount > 0
+              ? `${summary.needsRecalcCount} leg(s) kept their manual distance after an endpoint change — click Recalc on the leg or edit its KM.`
+              : null,
+        };
       });
       set({ days: updated });
       get().persistState();
@@ -425,27 +442,170 @@ export const useMultiDayStore = create((set, get) => {
     },
 
     setManualLegKmForDay: (dayIndex, legKey, value) => {
-      let validationError = null;
+      const day = get().days[dayIndex];
+      if (!day) return { ok: false, error: 'Day not found.' };
+      if (value === '' || value === null || value === undefined) {
+        const updated = get().days.map((d, i) => {
+          if (i !== dayIndex) return d;
+          const nextOverrides = { ...(d.manualOverrides || {}) };
+          delete nextOverrides[legKey];
+          return { ...d, manualOverrides: nextOverrides };
+        });
+        set({ days: updated });
+        get().persistState();
+        get().recalculateDayLeg(dayIndex, legKey);
+        return { ok: true };
+      }
+      const parsed = parseFloat(value);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        return { ok: false, error: 'Manual leg distance must be a valid non-negative number.' };
+      }
+      const km = Math.round(parsed * 100) / 100;
+      const dur = Math.round(km * 1.5 * 10) / 10;
+      const nowIso = new Date().toISOString();
       const updated = get().days.map((d, i) => {
         if (i !== dayIndex) return d;
-        const nextOverrides = { ...(d.manualOverrides || {}) };
-        if (value === '' || value === null || value === undefined) {
-          delete nextOverrides[legKey];
-        } else {
-          const parsed = parseFloat(value);
-          if (!Number.isFinite(parsed) || parsed < 0) {
-            validationError = 'Manual leg distance must be a valid non-negative number.';
-            return d;
-          }
-          nextOverrides[legKey] = Math.round(parsed * 100) / 100;
-        }
-        return { ...d, manualOverrides: nextOverrides };
+        const nextOverrides = { ...(d.manualOverrides || {}), [legKey]: km };
+        const nextLegs = (d.legs || []).map((leg) =>
+          leg.leg_key === legKey
+            ? {
+                ...leg,
+                distance_km: km,
+                duration_min: dur,
+                source: 'MANUAL',
+                success: true,
+                error: '',
+                needs_recalculation: false,
+                calculation_status: 'MANUAL',
+                last_updated: nowIso,
+                preserved_from_error: false,
+                refresh_error: '',
+              }
+            : leg
+        );
+        const summary = recomputeLegSummary(nextLegs);
+        return {
+          ...d,
+          manualOverrides: nextOverrides,
+          legs: summary.legs,
+          actual_km: summary.totalKm,
+          duration_min: summary.totalDurationMin,
+          routeSource: summary.routeSource,
+          hasRoutingError: summary.hasRoutingError,
+          distanceError: null,
+        };
       });
-      if (validationError) return { ok: false, error: validationError };
       set({ days: updated });
       get().persistState();
-      get().calculateDayDistances(dayIndex);
       return { ok: true };
+    },
+
+    recalculateDayLeg: async (dayIndex, legKey) => {
+      const day = get().days[dayIndex];
+      if (!day) return;
+      const [fromId, toId] = String(legKey || '').split('::');
+      const fromStop = day.stops.find((s) => (s.id || s.name) === fromId);
+      const toStop = day.stops.find((s) => (s.id || s.name) === toId);
+      const targetLeg = (day.legs || []).find((l) => l.leg_key === legKey);
+      if (!fromStop || !toStop) {
+        get().calculateDayDistances(dayIndex);
+        return;
+      }
+      if (fromStop.lat == null || fromStop.lng == null || toStop.lat == null || toStop.lng == null) {
+        set({
+          days: get().days.map((d) =>
+            d.id === day.id
+              ? {
+                  ...d,
+                  distanceError: `Cannot auto-calculate "${fromStop.name} → ${toStop.name}" — coordinates missing. Pick a mapped location or enter manual KM.`,
+                }
+              : d
+          ),
+        });
+        return;
+      }
+
+      const fullKey = `${day.id}:${legKey}`;
+      set({ recalculatingLegKey: fullKey });
+      let res = null;
+      try {
+        const resp = await apiClient.post('/routing/leg', {
+          lat1: fromStop.lat,
+          lng1: fromStop.lng,
+          lat2: toStop.lat,
+          lng2: toStop.lng,
+          origin_name: fromStop.name,
+          dest_name: toStop.name,
+        });
+        if (resp.data?.success) res = resp.data;
+      } catch {
+        // Fall through to direct OSRM
+      }
+      if (!res) {
+        res = await directOsrmRoadDistance(fromStop.lat, fromStop.lng, toStop.lat, toStop.lng);
+      }
+
+      if (!res || !res.success) {
+        set({
+          recalculatingLegKey: null,
+          days: get().days.map((d) =>
+            d.id === day.id
+              ? {
+                  ...d,
+                  distanceError: targetLeg?.source === 'MANUAL'
+                    ? `Could not recalculate "${fromStop.name} → ${toStop.name}" — kept manual distance (${targetLeg.distance_km} km).`
+                    : `Could not calculate "${fromStop.name} → ${toStop.name}". Enter manual KM below.`,
+                }
+              : d
+          ),
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      set({
+        recalculatingLegKey: null,
+        days: get().days.map((d) => {
+          if (d.id !== day.id) return d;
+          const nextOverrides = { ...(d.manualOverrides || {}) };
+          delete nextOverrides[legKey];
+          const nextLegs = (d.legs || []).map((leg) =>
+            leg.leg_key === legKey
+              ? {
+                  ...leg,
+                  from: fromStop.name,
+                  to: toStop.name,
+                  from_lat: fromStop.lat,
+                  from_lng: fromStop.lng,
+                  to_lat: toStop.lat,
+                  to_lng: toStop.lng,
+                  distance_km: res.distance_km,
+                  duration_min: res.duration_min,
+                  source: res.source || 'LIVE',
+                  success: true,
+                  error: '',
+                  needs_recalculation: false,
+                  calculation_status: 'CALCULATED',
+                  last_updated: nowIso,
+                  preserved_from_error: false,
+                  refresh_error: '',
+                }
+              : leg
+          );
+          const summary = recomputeLegSummary(nextLegs);
+          return {
+            ...d,
+            manualOverrides: nextOverrides,
+            legs: summary.legs,
+            actual_km: summary.totalKm,
+            duration_min: summary.totalDurationMin,
+            routeSource: summary.routeSource,
+            hasRoutingError: summary.hasRoutingError,
+            distanceError: null,
+          };
+        }),
+      });
+      get().persistState();
     },
 
     setDayTariffOverrides: (dayIndex, updates) => {
@@ -537,7 +697,10 @@ export const useMultiDayStore = create((set, get) => {
         return { calculatingDayIds: nextCalc, isCalculating: Object.keys(nextCalc).length > 0 };
       });
 
-      const buildDayError = (failedCount, preservedCount) => {
+      const buildDayError = (failedCount, preservedCount, needsRecalcCount) => {
+        if (needsRecalcCount > 0 && failedCount === 0 && preservedCount === 0) {
+          return `${needsRecalcCount} leg(s) kept their manual distance after an endpoint change — click Recalc on the leg or edit its KM.`;
+        }
         if (failedCount > 0 && preservedCount > 0) {
           return `${failedCount} leg(s) failed via OSRM and ${preservedCount} leg(s) kept previous valid distance. Enter manual KM or override Day Total Distance.`;
         }
@@ -552,8 +715,8 @@ export const useMultiDayStore = create((set, get) => {
 
       const applyMerged = (rawLegs) => {
         if (dayRequestTokens[day.id] !== token) return;
-        const merged = mergeLegsPreservingValid(prevLegs, rawLegs);
-        const errText = buildDayError(merged.failedCount, merged.preservedCount);
+        const merged = mergeLegsPreservingValid(prevLegs, rawLegs, day.manualOverrides || {});
+        const errText = buildDayError(merged.failedCount, merged.preservedCount, merged.needsRecalcCount);
         set((state) => {
           const nextCalc = { ...state.calculatingDayIds };
           delete nextCalc[day.id];
@@ -575,24 +738,27 @@ export const useMultiDayStore = create((set, get) => {
         get().persistState();
       };
 
-      // 1. Try FastAPI backend
-      try {
-        const resp = await apiClient.post('/routing/multi', {
-          stops: day.stops,
-          include_return: Boolean(day.includeReturn),
-          manual_overrides: day.manualOverrides || {},
-        });
-        if (resp.data && Array.isArray(resp.data.legs)) {
-          applyMerged(resp.data.legs);
-          return;
+      // 1. Try FastAPI backend (capped at 30 stops; >30 falls through to direct OSRM)
+      if (day.stops.length <= 30) {
+        try {
+          const resp = await apiClient.post('/routing/multi', {
+            stops: day.stops,
+            include_return: Boolean(day.includeReturn),
+            manual_overrides: day.manualOverrides || {},
+          });
+          if (resp.data && Array.isArray(resp.data.legs)) {
+            applyMerged(resp.data.legs);
+            return;
+          }
+        } catch {
+          // fall through to direct OSRM fallback
         }
-      } catch {
-        // fall through to direct OSRM fallback
       }
 
       // 2. Direct client-side OSRM fallback
       const pairs = buildRoutePairs(day.stops, Boolean(day.includeReturn));
       const legs = [];
+      const nowIso = new Date().toISOString();
 
       for (const pair of pairs) {
         if (dayRequestTokens[day.id] !== token) return;
@@ -601,18 +767,18 @@ export const useMultiDayStore = create((set, get) => {
         if (Object.prototype.hasOwnProperty.call(ov, legKey)) {
           const km = Number(ov[legKey]);
           const dur = Math.round(km * 1.5 * 10) / 10;
-          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: km, duration_min: dur, source: 'MANUAL', success: true, error: '' });
+          legs.push({ from: pair.from.name, to: pair.to.name, from_lat: pair.from.lat ?? null, from_lng: pair.from.lng ?? null, to_lat: pair.to.lat ?? null, to_lng: pair.to.lng ?? null, leg_key: legKey, leg_index: pair.legIndex, distance_km: km, duration_min: dur, source: 'MANUAL', calculation_status: 'MANUAL', last_updated: nowIso, success: true, error: '' });
           continue;
         }
         if (pair.from.lat == null || pair.from.lng == null || pair.to.lat == null || pair.to.lng == null) {
-          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: 0, duration_min: 0, source: 'UNAVAILABLE', success: false, error: 'Missing coordinates. Enter manual km.' });
+          legs.push({ from: pair.from.name, to: pair.to.name, from_lat: pair.from.lat ?? null, from_lng: pair.from.lng ?? null, to_lat: pair.to.lat ?? null, to_lng: pair.to.lng ?? null, leg_key: legKey, leg_index: pair.legIndex, distance_km: 0, duration_min: 0, source: 'UNAVAILABLE', calculation_status: 'UNAVAILABLE', last_updated: nowIso, success: false, error: 'Missing coordinates. Enter manual km.' });
           continue;
         }
         const res = await directOsrmRoadDistance(pair.from.lat, pair.from.lng, pair.to.lat, pair.to.lng);
         if (res && res.success) {
-          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: res.distance_km, duration_min: res.duration_min, source: res.source || 'LIVE', success: true, error: '' });
+          legs.push({ from: pair.from.name, to: pair.to.name, from_lat: pair.from.lat, from_lng: pair.from.lng, to_lat: pair.to.lat, to_lng: pair.to.lng, leg_key: legKey, leg_index: pair.legIndex, distance_km: res.distance_km, duration_min: res.duration_min, source: res.source || 'LIVE', calculation_status: 'CALCULATED', last_updated: nowIso, success: true, error: '' });
         } else {
-          legs.push({ from: pair.from.name, to: pair.to.name, leg_key: legKey, leg_index: pair.legIndex, distance_km: 0, duration_min: 0, source: 'UNAVAILABLE', success: false, error: 'Routing unavailable. Enter manual km.' });
+          legs.push({ from: pair.from.name, to: pair.to.name, from_lat: pair.from.lat, from_lng: pair.from.lng, to_lat: pair.to.lat, to_lng: pair.to.lng, leg_key: legKey, leg_index: pair.legIndex, distance_km: 0, duration_min: 0, source: 'UNAVAILABLE', calculation_status: 'UNAVAILABLE', last_updated: nowIso, success: false, error: 'Routing unavailable. Enter manual km.' });
         }
       }
 

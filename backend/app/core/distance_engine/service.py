@@ -9,6 +9,7 @@ Upgrades:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from typing import Any
 import httpx
 
@@ -290,6 +291,7 @@ class RoutingService:
             origin_name = from_stop.get("name", "Stop")
             dest_name = to_stop.get("name", "Stop")
             leg_key = f"{from_stop.get('id') or origin_name}::{to_stop.get('id') or dest_name}"
+            now_iso = datetime.now(timezone.utc).isoformat()
 
             if leg_key in overrides:
                 km = round(float(overrides[leg_key]), 2)
@@ -305,6 +307,8 @@ class RoutingService:
                     duration_min=dur,
                     source="MANUAL",
                     success=True,
+                    calculation_status="MANUAL",
+                    last_updated=now_iso,
                 ).to_dict()
                 leg_dict["leg_key"] = leg_key
                 leg_dict["leg_index"] = leg_index
@@ -328,7 +332,9 @@ class RoutingService:
                     duration_min=0.0,
                     source="UNAVAILABLE",
                     success=False,
-                    error="Missing coordinates. Select a verified location or enter manual road distance.",
+                    error="Missing coordinates. Enter manual road distance or select a mapped location.",
+                    calculation_status="UNAVAILABLE",
+                    last_updated=now_iso,
                 ).to_dict()
                 leg_dict["leg_key"] = leg_key
                 leg_dict["leg_index"] = leg_index
@@ -338,6 +344,8 @@ class RoutingService:
                 continue
 
             res = await self.get_leg(lat1, lng1, lat2, lng2, origin_name=origin_name, dest_name=dest_name)
+            res.last_updated = now_iso
+            res.calculation_status = "CALCULATED" if res.success else "UNAVAILABLE"
             leg_dict = res.to_dict()
             leg_dict["leg_key"] = leg_key
             leg_dict["leg_index"] = leg_index

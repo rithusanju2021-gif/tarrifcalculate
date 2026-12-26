@@ -2,16 +2,21 @@
 import { SOUTH_INDIA_DESTINATIONS } from '../data/destinations.js';
 
 export function formatDestinationEntry(d) {
-  const district = d.district || d.state || '';
+  const district = d.district || '';
+  const state = d.state || '';
+  const country = d.country || (d.source === 'NOMINATIM' ? '' : 'India');
+  const fallbackDisplay = [d.name, district ? `${district} District` : '', state, country].filter(Boolean).join(', ');
   return {
     name: d.name,
     district,
-    state: d.state || '',
+    state,
+    country,
+    place_id: String(d.place_id || ''),
     category: d.category || 'Location',
     lat: d.lat,
     lng: d.lng,
     source: d.source || 'LOCAL_CATALOG',
-    display_name: d.display_name || `${d.name}${district ? `, ${district} District` : ''}${d.state ? `, ${d.state}` : ''}, India`,
+    display_name: d.display_name || fallbackDisplay || d.name,
   };
 }
 
@@ -20,7 +25,7 @@ export function deduplicateLocations(items = []) {
   const seen = new Set();
   for (const raw of items) {
     if (!raw || !raw.name) continue;
-    const key = `${String(raw.name).trim().toLowerCase()}|${String(raw.district || '').trim().toLowerCase()}|${String(raw.state || '').trim().toLowerCase()}`;
+    const key = `${String(raw.name).trim().toLowerCase()}|${String(raw.district || '').trim().toLowerCase()}|${String(raw.state || '').trim().toLowerCase()}|${String(raw.country || '').trim().toLowerCase()}`;
     if (seen.has(key)) continue;
     const nearDup = out.some(
       (existing) =>

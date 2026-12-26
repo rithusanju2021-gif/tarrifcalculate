@@ -9,6 +9,8 @@ import {
   cloneDayWithFreshIds,
   validateStopInput,
   pruneOverridesForStop,
+  markLegsNeedingRecalcForStop,
+  recomputeLegSummary,
   mergeLegsPreservingValid,
 } from '../utils/itinerary.js';
 
@@ -100,4 +102,57 @@ test('mergeLegsPreservingValid preserves prior LIVE/CACHED legs on transient fai
   assert.equal(mergedEdited.failedCount, 1);
   assert.equal(mergedEdited.legs[0].distance_km, 0);
   assert.equal(mergedEdited.routeSource, 'UNAVAILABLE');
+});
+
+test('markLegsNeedingRecalcForStop keeps manual values on edited legs and preserves unrelated legs', () => {
+  const legs = [
+    { from: 'Start Village', to: 'Stop Two', leg_key: 's1::s2', distance_km: 42, duration_min: 63, source: 'MANUAL', success: true, calculation_status: 'MANUAL', last_updated: '2026-12-26T00:00:00Z' },
+    { from: 'Stop Two', to: 'Stop Three', leg_key: 's2::s3', distance_km: 18.5, duration_min: 25, source: 'LIVE', success: true, calculation_status: 'CALCULATED', last_updated: '2026-12-26T00:00:00Z' },
+    { from: 'Stop Three', to: 'Stop Four', leg_key: 's3::s4', distance_km: 95, duration_min: 142.5, source: 'MANUAL', success: true, calculation_status: 'MANUAL', last_updated: '2026-12-26T00:00:00Z' },
+  ];
+  const overrides = { 's1::s2': 42, 's3::s4': 95 };
+  const edited = { id: 's2', name: 'Dubai Marina', lat: 25.0805, lng: 55.1403 };
+  const marked = markLegsNeedingRecalcForStop(legs, 's2', edited, overrides);
+
+  // Changed manual leg keeps distance and is flagged NEEDS_RECALCULATION
+  assert.equal(marked[0].to, 'Dubai Marina');
+  assert.equal(marked[0].to_lat, 25.0805);
+  assert.equal(marked[0].distance_km, 42);
+  assert.equal(marked[0].source, 'MANUAL');
+  assert.equal(marked[0].needs_recalculation, true);
+  assert.equal(marked[0].calculation_status, 'NEEDS_RECALCULATION');
+
+  // Changed automatic leg is marked PENDING
+  assert.equal(marked[1].from, 'Dubai Marina');
+  assert.equal(marked[1].needs_recalculation, true);
+  assert.equal(marked[1].calculation_status, 'PENDING');
+
+  // Unrelated manual leg is 100% untouched
+  assert.deepEqual(marked[2], legs[2]);
+
+  // Background refresh keeps NEEDS_RECALCULATION flag on flagged manual leg
+  const nextRaw = [
+    { from: 'Start Village', to: 'Dubai Marina', leg_key: 's1::s2', distance_km: 42, duration_min: 63, source: 'MANUAL', success: true },
+    { from: 'Dubai Marina', to: 'Stop Three', leg_key: 's2::s3', distance_km: 30, duration_min: 40, source: 'LIVE', success: true },
+    { from: 'Stop Three', to: 'Stop Four', leg_key: 's3::s4', distance_km: 95, duration_min: 142.5, source: 'MANUAL', success: true },
+  ];
+  const merged = mergeLegsPreservingValid(marked, nextRaw, overrides);
+  assert.equal(merged.legs[0].needs_recalculation, true);
+  assert.equal(merged.legs[0].calculation_status, 'NEEDS_RECALCULATION');
+  assert.equal(merged.legs[0].distance_km, 42);
+  assert.equal(merged.legs[1].needs_recalculation, false);
+  assert.equal(merged.legs[1].distance_km, 30);
+  assert.equal(merged.legs[2].distance_km, 95);
+  assert.equal(merged.needsRecalcCount, 1);
+  assert.equal(recomputeLegSummary(merged.legs).totalKm, 167);
+});
+
+test('supports 12+ stops and preserves global place_id & country fields', () => {
+  const stops = Array.from({ length: 12 }, (_, i) => ({ id: `st-${i}`, name: `Custom Stop ${i + 1}` }));
+  assert.equal(buildRoutePairs(stops, false).length, 11);
+  assert.equal(buildRoutePairs(stops, true).length, 12);
+  const globalStop = validateStopInput({ name: 'Burj Khalifa', lat: 25.1972, lng: 55.2744, country: 'United Arab Emirates', place_id: '123456' });
+  assert.equal(globalStop.ok, true);
+  assert.equal(globalStop.country, 'United Arab Emirates');
+  assert.equal(globalStop.place_id, '123456');
 });

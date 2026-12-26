@@ -17,6 +17,8 @@ class GeoResult:
     source: str
     district: str = ""
     category: str = ""
+    place_id: str = ""
+    country: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -36,8 +38,13 @@ class LegResult:
     success: bool
     error: str = ""
     alternatives: list[dict[str, float]] = field(default_factory=list)
+    calculation_status: str = ""
+    last_updated: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        status = self.calculation_status or (
+            "MANUAL" if self.source == "MANUAL" else ("CALCULATED" if self.success else "UNAVAILABLE")
+        )
         return {
             "from": self.origin,
             "to": self.destination,
@@ -51,6 +58,8 @@ class LegResult:
             "success": self.success,
             "error": self.error,
             "alternatives": self.alternatives,
+            "calculation_status": status,
+            "last_updated": self.last_updated,
         }
 
 

@@ -8,6 +8,8 @@ import {
   buildRoutePairs,
   validateStopInput,
   pruneOverridesForStop,
+  markLegsNeedingRecalcForStop,
+  recomputeLegSummary,
   mergeLegsPreservingValid,
 } from '../utils/itinerary';
 
@@ -102,6 +104,7 @@ export const useOneDayStore = create((set, get) => {
     routeSource: saved?.routeSource || '',
     hasRoutingError: saved?.hasRoutingError || false,
     isCalculatingDistance: false,
+    recalculatingLegKey: null,
     distanceError: null,
     tariffOverrides: saved?.tariffOverrides || null,
     tariffMethodOverride: saved?.tariffMethodOverride || null,
@@ -242,6 +245,8 @@ export const useOneDayStore = create((set, get) => {
         name: check.name,
         district: check.district,
         state: check.state,
+        country: check.country,
+        place_id: check.place_id,
         lat: check.lat,
         lng: check.lng,
       };
@@ -262,22 +267,36 @@ export const useOneDayStore = create((set, get) => {
         existing.name !== check.name ||
         existing.lat !== check.lat ||
         existing.lng !== check.lng;
-      const updatedStops = get().stops.map((s) =>
-        s.id === stopId
-          ? {
-              ...s,
-              name: check.name,
-              district: check.district,
-              state: check.state,
-              lat: check.lat,
-              lng: check.lng,
-            }
-          : s
-      );
-      const nextOverrides = changed
-        ? pruneOverridesForStop(get().manualOverrides, stopId)
-        : get().manualOverrides;
-      set({ stops: updatedStops, manualOverrides: nextOverrides, distanceError: null });
+      const updatedStop = {
+        ...existing,
+        name: check.name,
+        district: check.district,
+        state: check.state,
+        country: check.country,
+        place_id: check.place_id,
+        lat: check.lat,
+        lng: check.lng,
+      };
+      const updatedStops = get().stops.map((s) => (s.id === stopId ? updatedStop : s));
+      // Req #4: NEVER silently delete manual distances when an endpoint changes —
+      // preserve manual legs touching stopId and mark them as needing recalculation.
+      const markedLegs = changed
+        ? markLegsNeedingRecalcForStop(get().legs, stopId, updatedStop, get().manualOverrides)
+        : get().legs;
+      const summary = recomputeLegSummary(markedLegs);
+      set({
+        stops: updatedStops,
+        legs: summary.legs,
+        autoTotalKm: summary.autoTotalKm,
+        totalKm: summary.totalKm,
+        totalDurationMin: summary.totalDurationMin,
+        routeSource: summary.routeSource,
+        hasRoutingError: summary.hasRoutingError,
+        distanceError:
+          summary.needsRecalcCount > 0
+            ? `${summary.needsRecalcCount} leg(s) changed endpoint and kept their manual distance — click Recalc on the leg or edit its KM.`
+            : null,
+      });
       get().persistState();
       if (changed && updatedStops.length >= 2) {
         get().calculateDistances();
@@ -343,17 +362,136 @@ export const useOneDayStore = create((set, get) => {
       const next = { ...get().manualOverrides };
       if (value === '' || value === null || value === undefined) {
         delete next[legKey];
-      } else {
-        const parsed = parseFloat(value);
-        if (!Number.isFinite(parsed) || parsed < 0) {
-          return { ok: false, error: 'Manual leg distance must be a valid non-negative number.' };
-        }
-        next[legKey] = Math.round(parsed * 100) / 100;
+        set({ manualOverrides: next });
+        get().persistState();
+        get().recalculateLeg(legKey);
+        return { ok: true };
       }
-      set({ manualOverrides: next });
+      const parsed = parseFloat(value);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        return { ok: false, error: 'Manual leg distance must be a valid non-negative number.' };
+      }
+      const km = Math.round(parsed * 100) / 100;
+      const dur = Math.round(km * 1.5 * 10) / 10;
+      next[legKey] = km;
+      const nowIso = new Date().toISOString();
+      const updatedLegs = get().legs.map((leg) =>
+        leg.leg_key === legKey
+          ? {
+              ...leg,
+              distance_km: km,
+              duration_min: dur,
+              source: 'MANUAL',
+              success: true,
+              error: '',
+              needs_recalculation: false,
+              calculation_status: 'MANUAL',
+              last_updated: nowIso,
+              preserved_from_error: false,
+              refresh_error: '',
+            }
+          : leg
+      );
+      const summary = recomputeLegSummary(updatedLegs);
+      set({
+        manualOverrides: next,
+        legs: summary.legs,
+        autoTotalKm: summary.autoTotalKm,
+        totalKm: summary.totalKm,
+        totalDurationMin: summary.totalDurationMin,
+        routeSource: summary.routeSource,
+        hasRoutingError: summary.hasRoutingError,
+        distanceError: null,
+      });
       get().persistState();
-      get().calculateDistances();
       return { ok: true };
+    },
+
+    recalculateLeg: async (legKey) => {
+      const { stops, legs, manualOverrides } = get();
+      const [fromId, toId] = String(legKey || '').split('::');
+      const fromStop = stops.find((s) => (s.id || s.name) === fromId);
+      const toStop = stops.find((s) => (s.id || s.name) === toId);
+      const targetLeg = legs.find((l) => l.leg_key === legKey);
+      if (!fromStop || !toStop) {
+        get().calculateDistances();
+        return;
+      }
+      if (fromStop.lat == null || fromStop.lng == null || toStop.lat == null || toStop.lng == null) {
+        set({
+          distanceError: `Cannot auto-calculate "${fromStop.name} → ${toStop.name}" — coordinates missing. Pick a mapped location or enter manual KM.`,
+        });
+        return;
+      }
+
+      set({ recalculatingLegKey: legKey, distanceError: null });
+      let res = null;
+      try {
+        const resp = await apiClient.post('/routing/leg', {
+          lat1: fromStop.lat,
+          lng1: fromStop.lng,
+          lat2: toStop.lat,
+          lng2: toStop.lng,
+          origin_name: fromStop.name,
+          dest_name: toStop.name,
+        });
+        if (resp.data?.success) res = resp.data;
+      } catch {
+        // Fall through to direct OSRM
+      }
+      if (!res) {
+        res = await directOsrmRoadDistance(fromStop.lat, fromStop.lng, toStop.lat, toStop.lng);
+      }
+
+      if (!res || !res.success) {
+        set({
+          recalculatingLegKey: null,
+          distanceError: targetLeg?.source === 'MANUAL'
+            ? `Could not recalculate "${fromStop.name} → ${toStop.name}" from OSRM — kept your manual distance (${targetLeg.distance_km} km).`
+            : `Could not calculate "${fromStop.name} → ${toStop.name}" from OSRM. Enter manual KM below.`,
+        });
+        return;
+      }
+
+      const nextOverrides = { ...manualOverrides };
+      delete nextOverrides[legKey];
+      const nowIso = new Date().toISOString();
+      const updatedLegs = get().legs.map((leg) =>
+        leg.leg_key === legKey
+          ? {
+              ...leg,
+              from: fromStop.name,
+              to: toStop.name,
+              from_lat: fromStop.lat,
+              from_lng: fromStop.lng,
+              to_lat: toStop.lat,
+              to_lng: toStop.lng,
+              distance_km: res.distance_km,
+              duration_min: res.duration_min,
+              source: res.source || 'LIVE',
+              success: true,
+              error: '',
+              needs_recalculation: false,
+              calculation_status: 'CALCULATED',
+              last_updated: nowIso,
+              preserved_from_error: false,
+              refresh_error: '',
+            }
+          : leg
+      );
+      const summary = recomputeLegSummary(updatedLegs);
+      set({
+        manualOverrides: nextOverrides,
+        legs: summary.legs,
+        autoTotalKm: summary.autoTotalKm,
+        totalKm: summary.totalKm,
+        totalDurationMin: summary.totalDurationMin,
+        routeSource: summary.routeSource,
+        hasRoutingError: summary.hasRoutingError,
+        recalculatingLegKey: null,
+        distanceError: null,
+      });
+      get().persistState();
     },
 
     clearSession: () => {
@@ -423,7 +561,10 @@ export const useOneDayStore = create((set, get) => {
       const prevLegs = get().legs;
       set({ isCalculatingDistance: true, distanceError: null });
 
-      const buildErrorMsg = (failedCount, preservedCount) => {
+      const buildErrorMsg = (failedCount, preservedCount, needsRecalcCount) => {
+        if (needsRecalcCount > 0 && failedCount === 0 && preservedCount === 0) {
+          return `${needsRecalcCount} leg(s) kept their manual distance after an endpoint change — click Recalc on the leg or edit its KM.`;
+        }
         if (failedCount > 0 && preservedCount > 0) {
           return `${failedCount} route leg(s) could not be calculated via OSRM and ${preservedCount} leg(s) kept their previous valid distance. Enter manual leg KM or override Total Journey Distance below.`;
         }
@@ -436,36 +577,39 @@ export const useOneDayStore = create((set, get) => {
         return null;
       };
 
-      // 1. Try FastAPI backend multi-route endpoint
-      try {
-        const resp = await apiClient.post('/routing/multi', {
-          stops,
-          include_return: includeReturn,
-          manual_overrides: manualOverrides,
-        });
-        if (token !== oneDayRequestToken) return;
-        if (resp.data && Array.isArray(resp.data.legs)) {
-          const merged = mergeLegsPreservingValid(prevLegs, resp.data.legs);
-          set({
-            legs: merged.legs,
-            autoTotalKm: merged.autoTotalKm,
-            totalKm: merged.totalKm,
-            totalDurationMin: merged.totalDurationMin,
-            routeSource: merged.routeSource,
-            hasRoutingError: merged.hasRoutingError,
-            distanceError: buildErrorMsg(merged.failedCount, merged.preservedCount),
-            isCalculatingDistance: false,
+      // 1. Try FastAPI backend multi-route endpoint (capped at 30 stops; >30 falls through to direct OSRM)
+      if (stops.length <= 30) {
+        try {
+          const resp = await apiClient.post('/routing/multi', {
+            stops,
+            include_return: includeReturn,
+            manual_overrides: manualOverrides,
           });
-          get().persistState();
-          return;
+          if (token !== oneDayRequestToken) return;
+          if (resp.data && Array.isArray(resp.data.legs)) {
+            const merged = mergeLegsPreservingValid(prevLegs, resp.data.legs, manualOverrides);
+            set({
+              legs: merged.legs,
+              autoTotalKm: merged.autoTotalKm,
+              totalKm: merged.totalKm,
+              totalDurationMin: merged.totalDurationMin,
+              routeSource: merged.routeSource,
+              hasRoutingError: merged.hasRoutingError,
+              distanceError: buildErrorMsg(merged.failedCount, merged.preservedCount, merged.needsRecalcCount),
+              isCalculatingDistance: false,
+            });
+            get().persistState();
+            return;
+          }
+        } catch {
+          // Backend asleep or unreachable -> fall through to direct throttled OSRM fallback
         }
-      } catch {
-        // Backend asleep or unreachable -> fall through to direct throttled OSRM fallback
       }
 
       // 2. Direct client-side OSRM fallback (strictly road distance — never straight-line!)
       const pairs = buildRoutePairs(stops, includeReturn);
       const calculatedLegs = [];
+      const nowIso = new Date().toISOString();
 
       for (const pair of pairs) {
         if (token !== oneDayRequestToken) return;
@@ -477,11 +621,17 @@ export const useOneDayStore = create((set, get) => {
           calculatedLegs.push({
             from: pair.from.name,
             to: pair.to.name,
+            from_lat: pair.from.lat ?? null,
+            from_lng: pair.from.lng ?? null,
+            to_lat: pair.to.lat ?? null,
+            to_lng: pair.to.lng ?? null,
             leg_key: legKey,
             leg_index: pair.legIndex,
             distance_km: km,
             duration_min: dur,
             source: 'MANUAL',
+            calculation_status: 'MANUAL',
+            last_updated: nowIso,
             success: true,
             error: '',
           });
@@ -492,11 +642,17 @@ export const useOneDayStore = create((set, get) => {
           calculatedLegs.push({
             from: pair.from.name,
             to: pair.to.name,
+            from_lat: pair.from.lat ?? null,
+            from_lng: pair.from.lng ?? null,
+            to_lat: pair.to.lat ?? null,
+            to_lng: pair.to.lng ?? null,
             leg_key: legKey,
             leg_index: pair.legIndex,
             distance_km: 0,
             duration_min: 0,
             source: 'UNAVAILABLE',
+            calculation_status: 'UNAVAILABLE',
+            last_updated: nowIso,
             success: false,
             error: 'Missing coordinates. Enter manual road distance.',
           });
@@ -509,11 +665,17 @@ export const useOneDayStore = create((set, get) => {
           calculatedLegs.push({
             from: pair.from.name,
             to: pair.to.name,
+            from_lat: pair.from.lat,
+            from_lng: pair.from.lng,
+            to_lat: pair.to.lat,
+            to_lng: pair.to.lng,
             leg_key: legKey,
             leg_index: pair.legIndex,
             distance_km: res.distance_km,
             duration_min: res.duration_min,
             source: res.source || 'LIVE',
+            calculation_status: 'CALCULATED',
+            last_updated: nowIso,
             success: true,
             error: '',
           });
@@ -521,11 +683,17 @@ export const useOneDayStore = create((set, get) => {
           calculatedLegs.push({
             from: pair.from.name,
             to: pair.to.name,
+            from_lat: pair.from.lat,
+            from_lng: pair.from.lng,
+            to_lat: pair.to.lat,
+            to_lng: pair.to.lng,
             leg_key: legKey,
             leg_index: pair.legIndex,
             distance_km: 0,
             duration_min: 0,
             source: 'UNAVAILABLE',
+            calculation_status: 'UNAVAILABLE',
+            last_updated: nowIso,
             success: false,
             error: 'Routing API unavailable. Please retry or enter manual road distance.',
           });
@@ -533,7 +701,7 @@ export const useOneDayStore = create((set, get) => {
       }
 
       if (token !== oneDayRequestToken) return;
-      const merged = mergeLegsPreservingValid(prevLegs, calculatedLegs);
+      const merged = mergeLegsPreservingValid(prevLegs, calculatedLegs, manualOverrides);
       set({
         legs: merged.legs,
         autoTotalKm: merged.autoTotalKm,
@@ -541,7 +709,7 @@ export const useOneDayStore = create((set, get) => {
         totalDurationMin: merged.totalDurationMin,
         routeSource: merged.routeSource,
         hasRoutingError: merged.hasRoutingError,
-        distanceError: buildErrorMsg(merged.failedCount, merged.preservedCount),
+        distanceError: buildErrorMsg(merged.failedCount, merged.preservedCount, merged.needsRecalcCount),
         isCalculatingDistance: false,
       });
       get().persistState();

@@ -456,8 +456,10 @@ export default function MultiDayCalculator() {
                           <div style={{ marginTop: '9px', paddingTop: '9px', borderTop: '1px solid var(--border-subtle)' }}>
                             <LocationInput
                               inputId={`multiday-edit-stop-${stop.id}`}
-                              label={`Replace "${stop.name}" with`}
-                              placeholder="Search new location or add custom..."
+                              label={`Edit "${stop.name}" (any location)`}
+                              placeholder="Type new location or search OSM..."
+                              initialQuery={stop.name}
+                              submitLabel="Save"
                               showQuickChips={false}
                               onSelectLocation={(loc) => handleUpdateStopInDay(stop.id, loc)}
                             />
@@ -475,7 +477,7 @@ export default function MultiDayCalculator() {
               )}
             </div>
 
-            <LocationInput inputId={`multiday-add-stop-${store.activeDayIndex}`} label={`Add Destination to Day ${store.activeDayIndex + 1}`} onSelectLocation={handleAddStopToDay} />
+            <LocationInput inputId={`multiday-add-stop-${store.activeDayIndex}`} label={`Add Destination to Day ${store.activeDayIndex + 1} (Any Location)`} showQuickChips={false} onSelectLocation={handleAddStopToDay} />
 
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '11px', padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--card-inner-bg)', border: '1px solid var(--border-subtle)', fontSize: '0.81rem', cursor: 'pointer' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
@@ -509,16 +511,41 @@ export default function MultiDayCalculator() {
                         const key = leg.leg_key || `${leg.from}::${leg.to}`;
                         const draftKey = `${currentDay.id}:${key}`;
                         const val = manualDrafts[draftKey] !== undefined ? manualDrafts[draftKey] : currentDay.manualOverrides?.[key] ?? '';
+                        const badgeSource = leg.needs_recalculation ? 'NEEDS_RECALCULATION' : leg.source;
+                        const isRecalcing = store.recalculatingLegKey === draftKey;
+                        const updatedTime = leg.last_updated ? new Date(leg.last_updated).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
                         return (
                           <tr key={`${draftKey}-${idx}`}>
                             <td style={{ fontWeight: 600 }}>
                               {leg.from} → {leg.to}
                               {!leg.success && leg.error && <div style={{ fontSize: '0.7rem', color: 'var(--accent-rose)', fontWeight: 400 }}>{leg.error}</div>}
+                              {leg.needs_recalculation && <div style={{ fontSize: '0.69rem', color: 'var(--text-gold)', fontWeight: 500 }}>Endpoint changed — manual KM preserved.</div>}
                               {leg.preserved_from_error && <div style={{ fontSize: '0.69rem', color: 'var(--text-gold)', fontWeight: 500 }}>Refresh failed — kept prior valid distance.</div>}
+                              {updatedTime && <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontWeight: 400 }}>Updated {updatedTime}</div>}
                             </td>
                             <td className="tabular" style={{ fontWeight: 700, color: 'var(--text-gold)' }}>{leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : '—'}</td>
-                            <td><DistanceBadge source={leg.source} error={leg.error} /></td>
-                            <td><input type="number" min="0" step="0.5" placeholder="Auto" aria-label={`Manual km for Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`} className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '74px', minHeight: '30px', padding: '3px 6px', fontSize: '0.76rem' }} /></td>
+                            <td><DistanceBadge source={badgeSource} error={leg.error} /></td>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <input type="number" min="0" step="0.5" placeholder="Auto" aria-label={`Manual km for Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`} className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '74px', minHeight: '30px', padding: '3px 6px', fontSize: '0.76rem' }} />
+                                {(leg.needs_recalculation || !leg.success || leg.source === 'MANUAL') && (
+                                  <button
+                                    type="button"
+                                    className="btn-icon"
+                                    disabled={isRecalcing}
+                                    onClick={() => {
+                                      setManualDrafts((p) => { const n = { ...p }; delete n[draftKey]; return n; });
+                                      store.recalculateDayLeg(store.activeDayIndex, key);
+                                    }}
+                                    title={`Recalculate ${leg.from} → ${leg.to}`}
+                                    aria-label={`Recalculate Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`}
+                                    style={{ width: '30px', height: '30px' }}
+                                  >
+                                    <RefreshCw size={12} className={isRecalcing ? 'spin' : undefined} />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
                           </tr>
                         );
                       })}
@@ -530,17 +557,41 @@ export default function MultiDayCalculator() {
                     const key = leg.leg_key || `${leg.from}::${leg.to}`;
                     const draftKey = `${currentDay.id}:${key}`;
                     const val = manualDrafts[draftKey] !== undefined ? manualDrafts[draftKey] : currentDay.manualOverrides?.[key] ?? '';
+                    const badgeSource = leg.needs_recalculation ? 'NEEDS_RECALCULATION' : leg.source;
+                    const isRecalcing = store.recalculatingLegKey === draftKey;
+                    const updatedTime = leg.last_updated ? new Date(leg.last_updated).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
                     return (
                       <div key={`md-${draftKey}-${idx}`} className="card-inset">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', marginBottom: '4px' }}>
-                          <span style={{ fontWeight: 700, fontSize: '0.8rem' }}>{leg.from} → {leg.to}</span>
-                          <DistanceBadge source={leg.source} error={leg.error} />
+                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '4px' }}>
+                          <span style={{ fontWeight: 700, fontSize: '0.8rem', wordBreak: 'break-word' }}>{leg.from} → {leg.to}</span>
+                          <DistanceBadge source={badgeSource} error={leg.error} />
                         </div>
                         {!leg.success && leg.error && <div style={{ fontSize: '0.7rem', color: 'var(--accent-rose)', marginBottom: '4px' }}>{leg.error}</div>}
+                        {leg.needs_recalculation && <div style={{ fontSize: '0.69rem', color: 'var(--text-gold)', marginBottom: '4px' }}>Endpoint changed — manual KM preserved.</div>}
                         {leg.preserved_from_error && <div style={{ fontSize: '0.69rem', color: 'var(--text-gold)', marginBottom: '4px' }}>Refresh failed — kept prior valid distance.</div>}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
-                          <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>{leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}</span>
-                          <input type="number" min="0" step="0.5" placeholder="Manual km" aria-label={`Manual km for Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`} className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '112px', minHeight: '38px', padding: '5px 8px' }} />
+                          <div>
+                            <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>{leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}</span>
+                            {updatedTime && <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Updated {updatedTime}</div>}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <input type="number" min="0" step="0.5" placeholder="Manual km" aria-label={`Manual km for Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`} className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '112px', minHeight: '38px', padding: '5px 8px' }} />
+                            {(leg.needs_recalculation || !leg.success || leg.source === 'MANUAL') && (
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                disabled={isRecalcing}
+                                onClick={() => {
+                                  setManualDrafts((p) => { const n = { ...p }; delete n[draftKey]; return n; });
+                                  store.recalculateDayLeg(store.activeDayIndex, key);
+                                }}
+                                aria-label={`Recalculate Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`}
+                                style={{ width: '38px', height: '38px' }}
+                              >
+                                <RefreshCw size={14} className={isRecalcing ? 'spin' : undefined} />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -609,6 +660,19 @@ export default function MultiDayCalculator() {
               </div>
               <span className="badge badge-gold tabular">{formatKm(tourTotals.total_distance_km)} km</span>
             </div>
+
+            {!tourTotals.is_total_distance_overridden && (hasAnyError || store.days.some((d) => (d.legs || []).some((l) => l.needs_recalculation))) && (
+              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>Some days have unavailable or stale-manual legs. Review flagged days, click Recalc, or override day/package distance before quoting.</span>
+              </div>
+            )}
+            {!store.isCalculating && !tourTotals.is_total_distance_overridden && store.days.some((d) => d.stops.length >= 2) && tourTotals.total_distance_km === 0 && !hasAnyError && (
+              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>Total tour distance is currently 0 km. Verify road distance or enter manual KM before quoting.</span>
+              </div>
+            )}
 
             <div className="no-print card-inset" style={{ marginBottom: '11px' }}>
               <div className="grid-form-auto">

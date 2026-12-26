@@ -26,11 +26,96 @@ export function validateStopInput(location) {
   return {
     ok: true,
     name,
-    district: location?.district || '',
-    state: location?.state || '',
+    district: String(location?.district || '').trim(),
+    state: String(location?.state || '').trim(),
+    country: String(location?.country || '').trim(),
+    place_id: String(location?.place_id || '').trim(),
     lat,
     lng,
   };
+}
+
+export function recomputeLegSummary(legs = []) {
+  const safeLegs = Array.isArray(legs) ? legs : [];
+  const totalKm = Math.round(
+    safeLegs.reduce((sum, l) => sum + (l?.success ? Number(l.distance_km) || 0 : 0), 0) * 100
+  ) / 100;
+  const totalDurationMin = Math.round(
+    safeLegs.reduce((sum, l) => sum + (l?.success ? Number(l.duration_min) || 0 : 0), 0) * 10
+  ) / 10;
+  const autoTotalKm = Math.round(
+    safeLegs
+      .filter((l) => l?.success && (l.source === 'LIVE' || l.source === 'CACHED'))
+      .reduce((sum, l) => sum + (Number(l.distance_km) || 0), 0) * 100
+  ) / 100;
+  const failedCount = safeLegs.filter((l) => !l?.success).length;
+  const needsRecalcCount = safeLegs.filter((l) => Boolean(l?.needs_recalculation)).length;
+  const preservedCount = safeLegs.filter((l) => Boolean(l?.preserved_from_error)).length;
+  return {
+    legs: safeLegs,
+    totalKm,
+    totalDurationMin,
+    autoTotalKm,
+    routeSource: computeOverallRouteStatus(safeLegs),
+    failedCount,
+    needsRecalcCount,
+    preservedCount,
+    hasRoutingError: failedCount > 0 || preservedCount > 0,
+  };
+}
+
+/**
+ * Updates only the route legs touching an edited stop.
+ * - Unrelated legs (both automatic & manual) are left 100% untouched.
+ * - Manual legs touching the edited stop KEEP their manual distance and are
+ *   marked needs_recalculation: true (NEVER silently overwritten!).
+ * - Automatic legs touching the edited stop are updated with the new endpoint
+ *   and marked calculation_status: 'PENDING' so only those legs recalculate.
+ */
+export function markLegsNeedingRecalcForStop(legs = [], stopId, updatedStop, manualOverrides = {}) {
+  if (!stopId || !Array.isArray(legs) || !legs.length) return [];
+  const ov = manualOverrides || {};
+  return legs.map((leg) => {
+    const [a, b] = String(leg?.leg_key || '').split('::');
+    const touchesFrom = a === stopId;
+    const touchesTo = b === stopId;
+    if (!touchesFrom && !touchesTo) return leg;
+
+    const isManual =
+      Object.prototype.hasOwnProperty.call(ov, leg.leg_key) || leg.source === 'MANUAL';
+    const nextFrom = touchesFrom ? updatedStop.name : leg.from;
+    const nextTo = touchesTo ? updatedStop.name : leg.to;
+    const nextFromLat = touchesFrom ? updatedStop.lat : (leg.from_lat ?? null);
+    const nextFromLng = touchesFrom ? updatedStop.lng : (leg.from_lng ?? null);
+    const nextToLat = touchesTo ? updatedStop.lat : (leg.to_lat ?? null);
+    const nextToLng = touchesTo ? updatedStop.lng : (leg.to_lng ?? null);
+
+    if (isManual) {
+      return {
+        ...leg,
+        from: nextFrom,
+        to: nextTo,
+        from_lat: nextFromLat,
+        from_lng: nextFromLng,
+        to_lat: nextToLat,
+        to_lng: nextToLng,
+        needs_recalculation: true,
+        calculation_status: 'NEEDS_RECALCULATION',
+      };
+    }
+
+    return {
+      ...leg,
+      from: nextFrom,
+      to: nextTo,
+      from_lat: nextFromLat,
+      from_lng: nextFromLng,
+      to_lat: nextToLat,
+      to_lng: nextToLng,
+      needs_recalculation: true,
+      calculation_status: 'PENDING',
+    };
+  });
 }
 
 export function pruneOverridesForStop(manualOverrides = {}, stopId) {
@@ -49,25 +134,55 @@ export function pruneOverridesForStop(manualOverrides = {}, stopId) {
  * MANUAL legs are intentionally NOT resurrected (if a manual override exists,
  * the caller already emits it as success:true; if deleted, it must stay deleted).
  */
-export function mergeLegsPreservingValid(prevLegs = [], nextLegs = []) {
+export function mergeLegsPreservingValid(prevLegs = [], nextLegs = [], manualOverrides = {}) {
   const prevByKey = new Map();
+  const prevStaleManualByKey = new Map();
+  const ov = manualOverrides || {};
   for (const leg of prevLegs || []) {
+    if (!leg?.leg_key) continue;
     if (
-      leg &&
       leg.success &&
       Number(leg.distance_km) > 0 &&
-      (leg.source === 'LIVE' || leg.source === 'CACHED') &&
-      leg.leg_key
+      (leg.source === 'LIVE' || leg.source === 'CACHED')
     ) {
       prevByKey.set(leg.leg_key, leg);
     }
+    if (
+      leg.needs_recalculation &&
+      leg.source === 'MANUAL' &&
+      Object.prototype.hasOwnProperty.call(ov, leg.leg_key)
+    ) {
+      prevStaleManualByKey.set(leg.leg_key, leg);
+    }
   }
 
+  const nowIso = new Date().toISOString();
   let preservedCount = 0;
   let failedCount = 0;
 
   const legs = (nextLegs || []).map((leg) => {
-    if (leg?.success) return { ...leg, preserved_from_error: false, refresh_error: '' };
+    const staleManual = leg?.leg_key ? prevStaleManualByKey.get(leg.leg_key) : null;
+    if (staleManual && leg?.source === 'MANUAL') {
+      return {
+        ...leg,
+        needs_recalculation: true,
+        calculation_status: 'NEEDS_RECALCULATION',
+        last_updated: staleManual.last_updated || leg.last_updated || nowIso,
+        preserved_from_error: false,
+        refresh_error: '',
+      };
+    }
+    if (leg?.success) {
+      return {
+        ...leg,
+        needs_recalculation: Boolean(leg.needs_recalculation),
+        calculation_status:
+          leg.calculation_status || (leg.source === 'MANUAL' ? 'MANUAL' : 'CALCULATED'),
+        last_updated: leg.last_updated || nowIso,
+        preserved_from_error: false,
+        refresh_error: '',
+      };
+    }
     const prev = leg?.leg_key ? prevByKey.get(leg.leg_key) : null;
     const sameEndpoints =
       prev &&
@@ -79,31 +194,22 @@ export function mergeLegsPreservingValid(prevLegs = [], nextLegs = []) {
         ...prev,
         leg_index: leg.leg_index ?? prev.leg_index,
         preserved_from_error: true,
+        needs_recalculation: false,
+        calculation_status: 'CALCULATED',
         refresh_error: leg.error || 'Refresh failed — preserved previous valid distance.',
       };
     }
     failedCount += 1;
-    return leg;
+    return {
+      ...leg,
+      needs_recalculation: false,
+      calculation_status: 'UNAVAILABLE',
+      last_updated: leg.last_updated || nowIso,
+    };
   });
 
-  const totalKm = Math.round(
-    legs.reduce((sum, l) => sum + (l?.success ? Number(l.distance_km) || 0 : 0), 0) * 100
-  ) / 100;
-  const totalDurationMin = Math.round(
-    legs.reduce((sum, l) => sum + (l?.success ? Number(l.duration_min) || 0 : 0), 0) * 10
-  ) / 10;
-  const autoTotalKm = Math.round(
-    legs
-      .filter((l) => l?.success && (l.source === 'LIVE' || l.source === 'CACHED'))
-      .reduce((sum, l) => sum + (Number(l.distance_km) || 0), 0) * 100
-  ) / 100;
-
   return {
-    legs,
-    totalKm,
-    totalDurationMin,
-    autoTotalKm,
-    routeSource: computeOverallRouteStatus(legs),
+    ...recomputeLegSummary(legs),
     failedCount,
     preservedCount,
     hasRoutingError: failedCount > 0 || preservedCount > 0,

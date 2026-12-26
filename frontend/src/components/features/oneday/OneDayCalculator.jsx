@@ -496,8 +496,10 @@ export default function OneDayCalculator() {
                         <div style={{ marginTop: '9px', paddingTop: '9px', borderTop: '1px solid var(--border-subtle)' }}>
                           <LocationInput
                             inputId={`oneday-edit-stop-${stop.id}`}
-                            label={`Replace "${stop.name}" with`}
-                            placeholder="Search new location or add custom..."
+                            label={`Edit "${stop.name}" (any location)`}
+                            placeholder="Type new location or search OSM..."
+                            initialQuery={stop.name}
+                            submitLabel="Save"
                             showQuickChips={false}
                             onSelectLocation={(loc) => handleUpdateStop(stop.id, loc)}
                           />
@@ -514,7 +516,7 @@ export default function OneDayCalculator() {
               </div>
             )}
 
-            <LocationInput inputId="oneday-add-stop" label="Add Location (City, Airport, Temple or Custom)" onSelectLocation={handleAddStop} />
+            <LocationInput inputId="oneday-add-stop" label="Add Destination (Any Location — India or Worldwide)" showQuickChips={false} onSelectLocation={handleAddStop} />
 
             <label
               style={{
@@ -594,13 +596,18 @@ export default function OneDayCalculator() {
                       {store.legs.map((leg, idx) => {
                         const key = leg.leg_key || `${leg.from}::${leg.to}`;
                         const draftVal = manualDrafts[key] !== undefined ? manualDrafts[key] : store.manualOverrides[key] ?? '';
+                        const badgeSource = leg.needs_recalculation ? 'NEEDS_RECALCULATION' : leg.source;
+                        const isRecalcing = store.recalculatingLegKey === key;
+                        const updatedTime = leg.last_updated ? new Date(leg.last_updated).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
                         return (
                           <tr key={`leg-${key}-${idx}`}>
                             <td style={{ color: 'var(--text-muted)', fontWeight: 700 }}>{idx + 1}</td>
                             <td style={{ fontWeight: 600 }}>
                               {leg.from} → {leg.to}
                               {!leg.success && leg.error && <div style={{ fontSize: '0.71rem', color: 'var(--accent-rose)', fontWeight: 400 }}>{leg.error}</div>}
+                              {leg.needs_recalculation && <div style={{ fontSize: '0.7rem', color: 'var(--text-gold)', fontWeight: 500 }}>Endpoint changed — manual KM preserved. Click Recalc or edit.</div>}
                               {leg.preserved_from_error && <div style={{ fontSize: '0.7rem', color: 'var(--text-gold)', fontWeight: 500 }}>Refresh failed — kept prior valid distance.</div>}
+                              {updatedTime && <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', fontWeight: 400 }}>Updated {updatedTime}</div>}
                             </td>
                             <td className="tabular" style={{ fontWeight: 700, color: 'var(--text-gold)', whiteSpace: 'nowrap' }}>
                               {leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : '—'}
@@ -608,21 +615,39 @@ export default function OneDayCalculator() {
                             <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                               {leg.success && leg.duration_min > 0 ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Clock size={11} /> ~{Math.round(leg.duration_min)}m</span> : '—'}
                             </td>
-                            <td><DistanceBadge source={leg.source} error={leg.error} /></td>
+                            <td><DistanceBadge source={badgeSource} error={leg.error} /></td>
                             <td className="no-print">
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.5"
-                                placeholder="Auto"
-                                className="input-field tabular"
-                                aria-label={`Manual km for ${leg.from} to ${leg.to}`}
-                                value={draftVal}
-                                onChange={(e) => setManualDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
-                                onBlur={() => handleApplyManualKm(key)}
-                                onKeyDown={(e) => { if (e.key === 'Enter') handleApplyManualKm(key); }}
-                                style={{ width: '76px', minHeight: '32px', padding: '4px 6px', fontSize: '0.78rem' }}
-                              />
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.5"
+                                  placeholder="Auto"
+                                  className="input-field tabular"
+                                  aria-label={`Manual km for ${leg.from} to ${leg.to}`}
+                                  value={draftVal}
+                                  onChange={(e) => setManualDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+                                  onBlur={() => handleApplyManualKm(key)}
+                                  onKeyDown={(e) => { if (e.key === 'Enter') handleApplyManualKm(key); }}
+                                  style={{ width: '76px', minHeight: '32px', padding: '4px 6px', fontSize: '0.78rem' }}
+                                />
+                                {(leg.needs_recalculation || !leg.success || leg.source === 'MANUAL') && (
+                                  <button
+                                    type="button"
+                                    className="btn-icon"
+                                    disabled={isRecalcing}
+                                    onClick={() => {
+                                      setManualDrafts((prev) => { const n = { ...prev }; delete n[key]; return n; });
+                                      store.recalculateLeg(key);
+                                    }}
+                                    title={`Recalculate ${leg.from} → ${leg.to} from road routing`}
+                                    aria-label={`Recalculate ${leg.from} to ${leg.to}`}
+                                    style={{ width: '30px', height: '30px' }}
+                                  >
+                                    <RefreshCw size={12} className={isRecalcing ? 'spin' : undefined} />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -636,36 +661,62 @@ export default function OneDayCalculator() {
                   {store.legs.map((leg, idx) => {
                     const key = leg.leg_key || `${leg.from}::${leg.to}`;
                     const draftVal = manualDrafts[key] !== undefined ? manualDrafts[key] : store.manualOverrides[key] ?? '';
+                    const badgeSource = leg.needs_recalculation ? 'NEEDS_RECALCULATION' : leg.source;
+                    const isRecalcing = store.recalculatingLegKey === key;
+                    const updatedTime = leg.last_updated ? new Date(leg.last_updated).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
                     return (
                       <div key={`mleg-${key}-${idx}`} className="card-inset">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '6px', marginBottom: '4px' }}>
-                          <span style={{ fontWeight: 700, fontSize: '0.82rem' }}>{idx + 1}. {leg.from} → {leg.to}</span>
-                          <DistanceBadge source={leg.source} error={leg.error} />
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '6px', marginBottom: '4px' }}>
+                          <span style={{ fontWeight: 700, fontSize: '0.82rem', wordBreak: 'break-word' }}>{idx + 1}. {leg.from} → {leg.to}</span>
+                          <DistanceBadge source={badgeSource} error={leg.error} />
                         </div>
                         {!leg.success && leg.error && (
                           <div style={{ fontSize: '0.72rem', color: 'var(--accent-rose)', marginBottom: '4px' }}>{leg.error}</div>
+                        )}
+                        {leg.needs_recalculation && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-gold)', marginBottom: '4px' }}>Endpoint changed — manual KM preserved. Tap Recalc or edit.</div>
                         )}
                         {leg.preserved_from_error && (
                           <div style={{ fontSize: '0.7rem', color: 'var(--text-gold)', marginBottom: '4px' }}>Refresh failed — kept prior valid distance.</div>
                         )}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>
-                            {leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}
-                            {leg.success && leg.duration_min > 0 ? ` (~${Math.round(leg.duration_min)}m)` : ''}
-                          </span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            placeholder="Manual km"
-                            aria-label={`Manual km for ${leg.from} to ${leg.to}`}
-                            className="input-field tabular"
-                            value={draftVal}
-                            onChange={(e) => setManualDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
-                            onBlur={() => handleApplyManualKm(key)}
-                            onKeyDown={(e) => { if (e.key === 'Enter') handleApplyManualKm(key); }}
-                            style={{ width: '112px', minHeight: '38px', padding: '5px 8px' }}
-                          />
+                          <div>
+                            <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>
+                              {leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}
+                              {leg.success && leg.duration_min > 0 ? ` (~${Math.round(leg.duration_min)}m)` : ''}
+                            </span>
+                            {updatedTime && <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>Updated {updatedTime}</div>}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              placeholder="Manual km"
+                              aria-label={`Manual km for ${leg.from} to ${leg.to}`}
+                              className="input-field tabular"
+                              value={draftVal}
+                              onChange={(e) => setManualDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+                              onBlur={() => handleApplyManualKm(key)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') handleApplyManualKm(key); }}
+                              style={{ width: '112px', minHeight: '38px', padding: '5px 8px' }}
+                            />
+                            {(leg.needs_recalculation || !leg.success || leg.source === 'MANUAL') && (
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                disabled={isRecalcing}
+                                onClick={() => {
+                                  setManualDrafts((prev) => { const n = { ...prev }; delete n[key]; return n; });
+                                  store.recalculateLeg(key);
+                                }}
+                                aria-label={`Recalculate ${leg.from} to ${leg.to}`}
+                                style={{ width: '38px', height: '38px' }}
+                              >
+                                <RefreshCw size={14} className={isRecalcing ? 'spin' : undefined} />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -788,6 +839,18 @@ export default function OneDayCalculator() {
               <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
                 <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <span>Some legs failed to route. Amount below includes only resolved legs — enter manual leg KM or override Total Journey Distance.</span>
+              </div>
+            )}
+            {store.legs.some((l) => l.needs_recalculation) && !isTotalOverridden && (
+              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>One or more legs changed endpoint and kept their manual KM — review or tap Recalc on those legs.</span>
+              </div>
+            )}
+            {!store.isCalculatingDistance && store.stops.length >= 2 && finalKm === 0 && !store.hasRoutingError && (
+              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>Total journey distance is currently 0 km. Verify road distance or enter manual KM before sending a quotation.</span>
               </div>
             )}
 

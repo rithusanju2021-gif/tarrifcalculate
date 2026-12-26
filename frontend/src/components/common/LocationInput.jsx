@@ -9,20 +9,22 @@ import {
 } from '../../utils/locationSearch';
 
 /**
- * Policy-compliant Location Search Input (v3.0):
- * - Instant local South India catalog filtering (0 Nominatim calls while typing).
- * - Explicit "Search OSM" button / Enter triggers cached, throttled Nominatim lookup.
- * - Shows District, State & Category clearly to disambiguate similar names.
- * - Supports Custom Destination entry (with validated coordinates or manual KM mode).
+ * Dynamic-first Location Input (v3.5):
+ * - Manual entry works immediately for ANY location in India or any other country (autocomplete is optional).
+ * - Typing filters non-restrictive local catalog hints (0 Nominatim calls while typing).
+ * - Clicking "Search OSM" runs an explicit cached, throttled GLOBAL Nominatim lookup (stores place_id & coords).
+ * - Optional "Coords" drawer allows pasting exact latitude/longitude; leaving coords blank enables manual KM mode.
  */
 export default function LocationInput({
   onSelectLocation,
-  placeholder = 'Search city, airport, temple or town...',
-  showQuickChips = true,
+  placeholder = 'Type any city, town, village, landmark or address...',
+  showQuickChips = false,
+  initialQuery = '',
+  submitLabel = 'Add',
   inputId,
   label,
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [isSearchingRemote, setIsSearchingRemote] = useState(false);
@@ -78,7 +80,7 @@ export default function LocationInput({
       setActiveIndex(list.length > 0 ? 0 : -1);
       setIsOpen(true);
       if (list.length === 0) {
-        setFeedback(`No matching Indian places found for "${q}". You can add it as a custom stop below.`);
+        setFeedback(`No online matches for "${q}". Click "${submitLabel}" to use it directly with manual KM.`);
       }
     } catch {
       const local = filterLocalDestinations(q, 10);
@@ -86,8 +88,8 @@ export default function LocationInput({
       setIsOpen(local.length > 0);
       setFeedback(
         local.length > 0
-          ? 'External OSM search unavailable — showing South India catalog matches.'
-          : 'External OSM search unavailable. Add it as a custom stop with coordinates or manual KM.'
+          ? 'Online lookup unavailable — showing local suggestions, or click "' + submitLabel + '" to use your exact text.'
+          : 'Online lookup unavailable — click "' + submitLabel + '" to use this location manually and enter road distance.'
       );
     } finally {
       setIsSearchingRemote(false);
@@ -102,6 +104,9 @@ export default function LocationInput({
     setActiveIndex(-1);
     setFeedback('');
     setShowCustom(false);
+    setCustomLat('');
+    setCustomLng('');
+    setCustomState('');
   };
 
   const handleAddCustom = () => {
@@ -110,17 +115,17 @@ export default function LocationInput({
       setFeedback(check.error);
       return;
     }
+    const region = customState.trim();
     handleSelect({
       name: check.name,
       district: '',
-      state: customState.trim(),
+      state: region,
+      country: '',
+      place_id: '',
       lat: check.lat,
       lng: check.lng,
       source: 'CUSTOM',
     });
-    setCustomLat('');
-    setCustomLng('');
-    setCustomState('');
   };
 
   const handleKeyDown = (e) => {
@@ -138,8 +143,8 @@ export default function LocationInput({
       e.preventDefault();
       if (isOpen && activeIndex >= 0 && results[activeIndex]) {
         handleSelect(results[activeIndex]);
-      } else {
-        handleExplicitRemoteSearch();
+      } else if (query.trim()) {
+        handleAddCustom();
       }
     }
   };
@@ -253,12 +258,11 @@ export default function LocationInput({
                           {item.name}
                         </div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', wordBreak: 'break-word' }}>
-                          {item.district ? `${item.district} Dist., ` : ''}{item.state}
-                          {item.category ? ` • ${item.category}` : ''}
+                          {[item.district ? `${item.district} Dist.` : '', item.state, item.country, item.category].filter(Boolean).join(' • ')}
                         </div>
                       </div>
                       <span className={`badge ${item.source === 'NOMINATIM' ? 'badge-manual' : 'badge-gold'}`} style={{ fontSize: '0.6rem' }}>
-                        {item.source === 'NOMINATIM' ? 'OSM' : 'Catalog'}
+                        {item.source === 'NOMINATIM' ? 'OSM' : 'Hint'}
                       </span>
                     </button>
                   </li>
@@ -269,10 +273,21 @@ export default function LocationInput({
         </div>
         <button
           type="button"
+          className="btn-primary"
+          onClick={handleAddCustom}
+          disabled={!query.trim()}
+          title="Use typed location directly (no autocomplete required)"
+          style={{ padding: '7px 12px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+        >
+          <Plus size={14} />
+          <span>{submitLabel}</span>
+        </button>
+        <button
+          type="button"
           className="btn-secondary"
           onClick={handleExplicitRemoteSearch}
           disabled={isSearchingRemote}
-          title="Search OpenStreetMap via backend (policy-compliant explicit lookup)"
+          title="Search OpenStreetMap globally for coordinates (optional)"
           style={{ padding: '7px 11px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
         >
           {isSearchingRemote ? <Loader2 size={14} className="spin" /> : <Globe size={14} />}
@@ -282,27 +297,26 @@ export default function LocationInput({
           type="button"
           className="btn-secondary"
           onClick={() => setShowCustom((v) => !v)}
-          title="Add a custom destination (with optional coordinates)"
+          title="Optionally enter exact coordinates or region"
           style={{ padding: '7px 10px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
         >
-          <Plus size={14} />
-          <span>Custom</span>
+          <span>{showCustom ? 'Hide Coords' : 'Coords'}</span>
         </button>
       </div>
 
       {showCustom && (
         <div className="card-inset" style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-            Add <strong>{query.trim() || 'a custom stop'}</strong>. Leave Lat/Lng blank to enter road distance manually.
+            Optional details for <strong>{query.trim() || 'this location'}</strong>. Leave Lat/Lng blank to enter road distance manually.
           </div>
           <div className="grid-form-auto">
-            <input type="text" className="input-field" placeholder="State (optional)" value={customState} onChange={(e) => setCustomState(e.target.value)} />
+            <input type="text" className="input-field" placeholder="State / Country (optional)" value={customState} onChange={(e) => setCustomState(e.target.value)} />
             <input type="number" step="any" className="input-field" placeholder="Lat (-90..90)" value={customLat} onChange={(e) => setCustomLat(e.target.value)} />
             <input type="number" step="any" className="input-field" placeholder="Lng (-180..180)" value={customLng} onChange={(e) => setCustomLng(e.target.value)} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
-            <button type="button" className="btn-secondary" style={{ fontSize: '0.76rem', padding: '5px 10px' }} onClick={() => setShowCustom(false)}>Cancel</button>
-            <button type="button" className="btn-primary" style={{ fontSize: '0.76rem', padding: '5px 12px' }} onClick={handleAddCustom}>Add Custom Stop</button>
+            <button type="button" className="btn-secondary" style={{ fontSize: '0.76rem', padding: '5px 10px' }} onClick={() => setShowCustom(false)}>Close</button>
+            <button type="button" className="btn-primary" style={{ fontSize: '0.76rem', padding: '5px 12px' }} onClick={handleAddCustom}>{submitLabel} Location</button>
           </div>
         </div>
       )}
