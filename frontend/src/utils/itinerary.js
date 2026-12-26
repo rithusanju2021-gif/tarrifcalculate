@@ -1,7 +1,113 @@
-/** Pure, testable itinerary manipulation helpers for One-Day & Multi-Day trips (v3.0). */
+/** Pure, testable itinerary manipulation helpers for One-Day & Multi-Day trips (v3.4). */
+
+import { hasValidCoordinates } from './validators.js';
 
 export function makeLegKey(fromStop, toStop) {
   return `${fromStop?.id || fromStop?.name}::${toStop?.id || toStop?.name}`;
+}
+
+export function validateStopInput(location) {
+  const name = String(location?.name || location?.display_name || '').trim();
+  if (!name) return { ok: false, error: 'Location name cannot be empty.' };
+  const hasRawLat = location?.lat !== null && location?.lat !== undefined && String(location.lat).trim() !== '';
+  const hasRawLng = location?.lng !== null && location?.lng !== undefined && String(location.lng).trim() !== '';
+  if (hasRawLat !== hasRawLng) {
+    return { ok: false, error: 'Both latitude and longitude must be provided together.' };
+  }
+  let lat = null;
+  let lng = null;
+  if (hasRawLat && hasRawLng) {
+    if (!hasValidCoordinates(location)) {
+      return { ok: false, error: 'Selected location has invalid coordinates.' };
+    }
+    lat = Number(location.lat);
+    lng = Number(location.lng);
+  }
+  return {
+    ok: true,
+    name,
+    district: location?.district || '',
+    state: location?.state || '',
+    lat,
+    lng,
+  };
+}
+
+export function pruneOverridesForStop(manualOverrides = {}, stopId) {
+  if (!stopId || !manualOverrides) return { ...(manualOverrides || {}) };
+  const next = {};
+  Object.entries(manualOverrides).forEach(([key, val]) => {
+    const [a, b] = key.split('::');
+    if (a !== stopId && b !== stopId) next[key] = val;
+  });
+  return next;
+}
+
+/**
+ * Merges freshly calculated route legs with prior valid road distances so a
+ * transient OSRM failure never wipes previously valid LIVE/CACHED leg distances.
+ * MANUAL legs are intentionally NOT resurrected (if a manual override exists,
+ * the caller already emits it as success:true; if deleted, it must stay deleted).
+ */
+export function mergeLegsPreservingValid(prevLegs = [], nextLegs = []) {
+  const prevByKey = new Map();
+  for (const leg of prevLegs || []) {
+    if (
+      leg &&
+      leg.success &&
+      Number(leg.distance_km) > 0 &&
+      (leg.source === 'LIVE' || leg.source === 'CACHED') &&
+      leg.leg_key
+    ) {
+      prevByKey.set(leg.leg_key, leg);
+    }
+  }
+
+  let preservedCount = 0;
+  let failedCount = 0;
+
+  const legs = (nextLegs || []).map((leg) => {
+    if (leg?.success) return { ...leg, preserved_from_error: false, refresh_error: '' };
+    const prev = leg?.leg_key ? prevByKey.get(leg.leg_key) : null;
+    const sameEndpoints =
+      prev &&
+      String(prev.from || '').trim().toLowerCase() === String(leg?.from || '').trim().toLowerCase() &&
+      String(prev.to || '').trim().toLowerCase() === String(leg?.to || '').trim().toLowerCase();
+    if (sameEndpoints) {
+      preservedCount += 1;
+      return {
+        ...prev,
+        leg_index: leg.leg_index ?? prev.leg_index,
+        preserved_from_error: true,
+        refresh_error: leg.error || 'Refresh failed — preserved previous valid distance.',
+      };
+    }
+    failedCount += 1;
+    return leg;
+  });
+
+  const totalKm = Math.round(
+    legs.reduce((sum, l) => sum + (l?.success ? Number(l.distance_km) || 0 : 0), 0) * 100
+  ) / 100;
+  const totalDurationMin = Math.round(
+    legs.reduce((sum, l) => sum + (l?.success ? Number(l.duration_min) || 0 : 0), 0) * 10
+  ) / 10;
+  const autoTotalKm = Math.round(
+    legs
+      .filter((l) => l?.success && (l.source === 'LIVE' || l.source === 'CACHED'))
+      .reduce((sum, l) => sum + (Number(l.distance_km) || 0), 0) * 100
+  ) / 100;
+
+  return {
+    legs,
+    totalKm,
+    totalDurationMin,
+    autoTotalKm,
+    routeSource: computeOverallRouteStatus(legs),
+    failedCount,
+    preservedCount,
+    hasRoutingError: failedCount > 0 || preservedCount > 0,
+  };
 }
 
 export function reorderArray(list, fromIndex, toIndex) {

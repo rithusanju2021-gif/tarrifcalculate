@@ -20,6 +20,7 @@ import {
   AlertCircle,
   Repeat,
   Eye,
+  Edit2,
 } from 'lucide-react';
 import { useMultiDayStore } from '../../../store/useMultiDayStore';
 import { useVehicleStore } from '../../../store/useVehicleStore';
@@ -31,6 +32,7 @@ import CustomerInfoCard from '../../common/CustomerInfoCard';
 import PrintableQuotationHeader from '../../common/PrintableQuotationHeader';
 import QuotationPreviewModal from '../../common/QuotationPreviewModal';
 import DistanceBadge from '../../common/DistanceBadge';
+import { getMethodShortLabel } from '../../../store/pricingEngine';
 import ConfirmModal from '../../common/ConfirmModal';
 import { parseNonNeg } from '../../../utils/validators';
 import {
@@ -56,9 +58,12 @@ export default function MultiDayCalculator() {
 
   const [viewItinerary, setViewItinerary] = useState(false);
   const [notice, setNotice] = useState('');
+  const [validationMsg, setValidationMsg] = useState('');
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [pendingRemoveDayIdx, setPendingRemoveDayIdx] = useState(null);
+  const [pendingRemoveStop, setPendingRemoveStop] = useState(null);
+  const [editingStopId, setEditingStopId] = useState(null);
   const [manualDrafts, setManualDrafts] = useState({});
   const [showPreview, setShowPreview] = useState(false);
 
@@ -176,18 +181,65 @@ export default function MultiDayCalculator() {
       }
     : {};
 
+  const clearDayManualDrafts = (dayId) => {
+    setManualDrafts((prev) => {
+      const next = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (!k.startsWith(`${dayId}:`)) next[k] = v;
+      });
+      return next;
+    });
+  };
+
+  const handleAddStopToDay = (loc) => {
+    const res = store.addStopToDay(store.activeDayIndex, loc);
+    if (res && !res.ok) {
+      setValidationMsg(res.error);
+    } else {
+      setValidationMsg('');
+    }
+  };
+
+  const handleUpdateStopInDay = (stopId, loc) => {
+    const res = store.updateStopInDay(store.activeDayIndex, stopId, loc);
+    if (res && !res.ok) {
+      setValidationMsg(res.error);
+    } else {
+      setValidationMsg('');
+      setEditingStopId(null);
+      clearDayManualDrafts(currentDay.id);
+      flashNotice(`Updated stop to "${loc.name || loc.display_name}".`);
+    }
+  };
+
   const applyManualKm = (legKey) => {
     const draftKey = `${currentDay.id}:${legKey}`;
     const raw = manualDrafts[draftKey];
     if (raw === undefined) return;
-    store.setManualLegKmForDay(store.activeDayIndex, legKey, raw);
+    const res = store.setManualLegKmForDay(store.activeDayIndex, legKey, raw);
+    if (res && !res.ok) {
+      setValidationMsg(res.error);
+      return;
+    }
+    setValidationMsg('');
+    if (raw === '') {
+      setManualDrafts((prev) => {
+        const next = { ...prev };
+        delete next[draftKey];
+        return next;
+      });
+    }
+  };
+
+  const scrollToSummary = () => {
+    document.getElementById('multiday-summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const hasAnyError = store.days.some((d) => d.hasRoutingError);
   const isCurrentDayCalculating = Boolean(store.calculatingDayIds?.[currentDay.id]);
 
   return (
-    <div className="page-wrapper">
+    <div className="page-wrapper has-sticky-total">
       <PrintableQuotationHeader
         title={store.tourName}
         vehicleName={`${selectedVehicle?.name || 'Tourist Vehicle'} (${selectedVehicle?.seating_capacity || '-'} Seater)`}
@@ -218,8 +270,20 @@ export default function MultiDayCalculator() {
         </div>
       </div>
 
-      {notice && <div className="alert-bar alert-success no-print" role="status"><Check size={16} /> <span>{notice}</span></div>}
-      {hasAnyError && (
+      {notice && <div className="alert-bar alert-success no-print" role="status"><Check size={16} style={{ flexShrink: 0, marginTop: '2px' }} /> <span>{notice}</span></div>}
+      {validationMsg && (
+        <div className="alert-bar alert-error no-print" role="alert">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>{validationMsg}</span>
+        </div>
+      )}
+      {currentDay.distanceError && (
+        <div className="alert-bar alert-warn no-print" role="alert">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span><strong>Day {store.activeDayIndex + 1}:</strong> {currentDay.distanceError}</span>
+        </div>
+      )}
+      {!currentDay.distanceError && hasAnyError && (
         <div className="alert-bar alert-warn no-print" role="alert">
           <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>One or more days contain unresolved routing legs. Enter manual KM or click Recalculate.</span>
@@ -227,15 +291,16 @@ export default function MultiDayCalculator() {
       )}
 
       {/* Day Tabs */}
-      <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '7px', overflowX: 'auto', paddingBottom: '10px', marginBottom: '12px' }}>
+      <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '7px', overflowX: 'auto', maxWidth: '100%', paddingBottom: '10px', marginBottom: '12px' }}>
         {store.days.map((day, idx) => {
           const active = !viewItinerary && idx === store.activeDayIndex;
           const dc = tourTotals.days[idx];
+          const isOverridden = day.manualTotalKmOverride != null;
           return (
             <button
               key={day.id}
               type="button"
-              onClick={() => { setViewItinerary(false); store.setActiveDayIndex(idx); }}
+              onClick={() => { setViewItinerary(false); setEditingStopId(null); setValidationMsg(''); store.setActiveDayIndex(idx); }}
               style={{
                 padding: '7px 12px',
                 borderRadius: 'var(--radius-md)',
@@ -248,10 +313,10 @@ export default function MultiDayCalculator() {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', fontWeight: 700, color: active ? 'var(--text-gold)' : 'var(--text-heading)' }}>
                 <span>Day {idx + 1}</span>
-                {day.routeSource && <DistanceBadge source={day.routeSource} />}
+                {isOverridden ? <DistanceBadge source="TOTAL_OVERRIDE" /> : (day.routeSource && <DistanceBadge source={day.routeSource} />)}
               </div>
               <div className="tabular" style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>
-                {dc ? `${dc.total_distance_km.toFixed(0)} km • ₹${formatINR(dc.final_amount)}` : '0 km'}
+                {dc ? `${formatKm(dc.total_distance_km)} km • ₹${formatINR(dc.final_amount)}` : '0 km'}
               </div>
             </button>
           );
@@ -275,11 +340,11 @@ export default function MultiDayCalculator() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <span className="badge badge-gold">Day {d.day_number}</span>
-                    {d.routeSource && <DistanceBadge source={d.routeSource} />}
+                    {d.is_day_km_overridden ? <DistanceBadge source="TOTAL_OVERRIDE" /> : (d.routeSource && <DistanceBadge source={d.routeSource} />)}
                     <strong style={{ color: 'var(--text-heading)' }}>{d.title}</strong>
                   </div>
                   <strong className="tabular" style={{ color: 'var(--text-heading)' }}>
-                    {d.total_distance_km.toFixed(1)} km • ₹{formatINR(d.final_amount)}
+                    {formatKm(d.total_distance_km)} km • ₹{formatINR(d.final_amount)}
                   </strong>
                 </div>
                 <div className="route-sequence" style={{ background: 'var(--bg-surface)', marginBottom: '5px' }}>
@@ -333,17 +398,17 @@ export default function MultiDayCalculator() {
             </div>
 
             <div style={{ marginBottom: '11px' }}>
-              <label className="label-text">Day Title</label>
-              <input type="text" className="input-field" value={currentDay.title} onChange={(e) => store.updateDayProperty(store.activeDayIndex, 'title', e.target.value)} style={{ fontWeight: 600 }} />
+              <label className="label-text" htmlFor={`md-day-title-${currentDay.id}`}>Day Title</label>
+              <input id={`md-day-title-${currentDay.id}`} type="text" className="input-field" value={currentDay.title} onChange={(e) => store.updateDayProperty(store.activeDayIndex, 'title', e.target.value)} style={{ fontWeight: 600 }} />
             </div>
 
             <div className="card-inset" style={{ marginBottom: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
                 <BedDouble size={15} color="var(--accent-gold)" />
-                <label className="label-text" style={{ marginBottom: 0 }}>Overnight Halt</label>
+                <label className="label-text" htmlFor={`md-overnight-halt-${currentDay.id}`} style={{ marginBottom: 0 }}>Overnight Halt</label>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
-                <input type="text" className="input-field" style={{ flex: '1 1 180px' }} value={currentDay.overnight_halt} onChange={(e) => store.updateDayProperty(store.activeDayIndex, 'overnight_halt', e.target.value)} placeholder="e.g. Munnar, Mysuru, Madurai..." />
+                <input id={`md-overnight-halt-${currentDay.id}`} type="text" className="input-field" style={{ flex: '1 1 180px' }} value={currentDay.overnight_halt} onChange={(e) => store.updateDayProperty(store.activeDayIndex, 'overnight_halt', e.target.value)} placeholder="e.g. Munnar, Mysuru, Madurai..." />
                 {store.activeDayIndex < store.days.length - 1 && (
                   <button type="button" className="btn-secondary" style={{ fontSize: '0.74rem', padding: '6px 10px' }} onClick={() => { if (store.syncNextDayStartFromHalt(store.activeDayIndex)) flashNotice(`Synced halt to Day ${store.activeDayIndex + 2} start.`); }}>
                     Sync → Day {store.activeDayIndex + 2}
@@ -354,35 +419,63 @@ export default function MultiDayCalculator() {
 
             <div style={{ marginBottom: '12px' }}>
               <div className="label-text">Day {store.activeDayIndex + 1} Stops</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {currentDay.stops.map((stop, sIdx) => {
-                  const isStart = sIdx === 0;
-                  const isEnd = sIdx === currentDay.stops.length - 1 && currentDay.stops.length > 1;
-                  return (
-                    <div key={stop.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                        <span style={{ width: '22px', height: '22px', borderRadius: '50%', background: isStart ? 'var(--accent-gold)' : isEnd ? 'var(--accent-cyan)' : 'var(--bg-surface)', color: isStart || isEnd ? '#fff' : 'var(--text-heading)', border: '1px solid var(--border-medium)', fontSize: '0.71rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                          {sIdx + 1}
-                        </span>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '0.84rem', fontWeight: 600, wordBreak: 'break-word' }}>{stop.name}</div>
-                          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                            {isStart ? 'Starting Location' : isEnd ? 'Final Destination' : `Sightseeing #${sIdx}`}
+              {currentDay.stops.length === 0 ? (
+                <div className="card-inset" style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                  No stops added for Day {store.activeDayIndex + 1} yet. Add a location below.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {currentDay.stops.map((stop, sIdx) => {
+                    const isStart = sIdx === 0;
+                    const isEnd = sIdx === currentDay.stops.length - 1 && currentDay.stops.length > 1;
+                    const isEditing = editingStopId === stop.id;
+                    return (
+                      <div key={stop.id} style={{ padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--bg-surface-elevated)', border: isEditing ? '1px solid var(--accent-gold)' : '1px solid var(--border-subtle)' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 145px', minWidth: 0 }}>
+                            <span style={{ width: '22px', height: '22px', borderRadius: '50%', background: isStart ? 'var(--accent-gold)' : isEnd ? 'var(--accent-cyan)' : 'var(--bg-surface)', color: isStart || isEnd ? '#fff' : 'var(--text-heading)', border: '1px solid var(--border-medium)', fontSize: '0.71rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                              {sIdx + 1}
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: '0.84rem', fontWeight: 600, wordBreak: 'break-word' }}>{stop.name}</div>
+                              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                {isStart ? 'Starting Location' : isEnd ? 'Final Destination' : `Sightseeing #${sIdx}`}
+                                {stop.lat == null ? ' • Manual KM required' : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '3px', flexShrink: 0, marginLeft: 'auto' }}>
+                            <button type="button" className="btn-icon" onClick={() => setEditingStopId(isEditing ? null : stop.id)} aria-label={`Edit ${stop.name}`} title="Edit location"><Edit2 size={13} /></button>
+                            <button type="button" className="btn-icon" disabled={sIdx === 0} onClick={() => { setEditingStopId(null); clearDayManualDrafts(currentDay.id); store.reorderStopsInDay(store.activeDayIndex, sIdx, sIdx - 1); }} aria-label={`Move ${stop.name} up`}><MoveUp size={13} /></button>
+                            <button type="button" className="btn-icon" disabled={sIdx === currentDay.stops.length - 1} onClick={() => { setEditingStopId(null); clearDayManualDrafts(currentDay.id); store.reorderStopsInDay(store.activeDayIndex, sIdx, sIdx + 1); }} aria-label={`Move ${stop.name} down`}><MoveDown size={13} /></button>
+                            <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} onClick={() => setPendingRemoveStop(stop)} aria-label={`Remove ${stop.name}`}><Trash2 size={13} /></button>
                           </div>
                         </div>
+
+                        {isEditing && (
+                          <div style={{ marginTop: '9px', paddingTop: '9px', borderTop: '1px solid var(--border-subtle)' }}>
+                            <LocationInput
+                              inputId={`multiday-edit-stop-${stop.id}`}
+                              label={`Replace "${stop.name}" with`}
+                              placeholder="Search new location or add custom..."
+                              showQuickChips={false}
+                              onSelectLocation={(loc) => handleUpdateStopInDay(stop.id, loc)}
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+                              <button type="button" className="btn-secondary" style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.75rem' }} onClick={() => setEditingStopId(null)}>
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <div style={{ display: 'flex', gap: '3px', flexShrink: 0 }}>
-                        <button type="button" className="btn-icon" disabled={sIdx === 0} onClick={() => store.reorderStopsInDay(store.activeDayIndex, sIdx, sIdx - 1)} aria-label="Move stop up"><MoveUp size={13} /></button>
-                        <button type="button" className="btn-icon" disabled={sIdx === currentDay.stops.length - 1} onClick={() => store.reorderStopsInDay(store.activeDayIndex, sIdx, sIdx + 1)} aria-label="Move stop down"><MoveDown size={13} /></button>
-                        <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} onClick={() => store.removeStopFromDay(store.activeDayIndex, stop.id)} aria-label="Remove stop"><Trash2 size={13} /></button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            <LocationInput inputId={`multiday-add-stop-${store.activeDayIndex}`} label={`Add Destination to Day ${store.activeDayIndex + 1}`} onSelectLocation={(loc) => store.addStopToDay(store.activeDayIndex, loc)} />
+            <LocationInput inputId={`multiday-add-stop-${store.activeDayIndex}`} label={`Add Destination to Day ${store.activeDayIndex + 1}`} onSelectLocation={handleAddStopToDay} />
 
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '11px', padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--card-inner-bg)', border: '1px solid var(--border-subtle)', fontSize: '0.81rem', cursor: 'pointer' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
@@ -418,10 +511,14 @@ export default function MultiDayCalculator() {
                         const val = manualDrafts[draftKey] !== undefined ? manualDrafts[draftKey] : currentDay.manualOverrides?.[key] ?? '';
                         return (
                           <tr key={`${draftKey}-${idx}`}>
-                            <td style={{ fontWeight: 600 }}>{leg.from} → {leg.to}</td>
+                            <td style={{ fontWeight: 600 }}>
+                              {leg.from} → {leg.to}
+                              {!leg.success && leg.error && <div style={{ fontSize: '0.7rem', color: 'var(--accent-rose)', fontWeight: 400 }}>{leg.error}</div>}
+                              {leg.preserved_from_error && <div style={{ fontSize: '0.69rem', color: 'var(--text-gold)', fontWeight: 500 }}>Refresh failed — kept prior valid distance.</div>}
+                            </td>
                             <td className="tabular" style={{ fontWeight: 700, color: 'var(--text-gold)' }}>{leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : '—'}</td>
                             <td><DistanceBadge source={leg.source} error={leg.error} /></td>
-                            <td><input type="number" min="0" step="0.5" placeholder="Auto" className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '74px', minHeight: '30px', padding: '3px 6px', fontSize: '0.76rem' }} /></td>
+                            <td><input type="number" min="0" step="0.5" placeholder="Auto" aria-label={`Manual km for Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`} className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '74px', minHeight: '30px', padding: '3px 6px', fontSize: '0.76rem' }} /></td>
                           </tr>
                         );
                       })}
@@ -439,9 +536,11 @@ export default function MultiDayCalculator() {
                           <span style={{ fontWeight: 700, fontSize: '0.8rem' }}>{leg.from} → {leg.to}</span>
                           <DistanceBadge source={leg.source} error={leg.error} />
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        {!leg.success && leg.error && <div style={{ fontSize: '0.7rem', color: 'var(--accent-rose)', marginBottom: '4px' }}>{leg.error}</div>}
+                        {leg.preserved_from_error && <div style={{ fontSize: '0.69rem', color: 'var(--text-gold)', marginBottom: '4px' }}>Refresh failed — kept prior valid distance.</div>}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                           <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>{leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}</span>
-                          <input type="number" min="0" step="0.5" placeholder="Manual km" className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '92px', minHeight: '30px', padding: '3px 6px', fontSize: '0.76rem' }} />
+                          <input type="number" min="0" step="0.5" placeholder="Manual km" aria-label={`Manual km for Day ${store.activeDayIndex + 1} ${leg.from} to ${leg.to}`} className="input-field tabular" value={val} onChange={(e) => setManualDrafts((p) => ({ ...p, [draftKey]: e.target.value }))} onBlur={() => applyManualKm(key)} onKeyDown={(e) => { if (e.key === 'Enter') applyManualKm(key); }} style={{ width: '112px', minHeight: '38px', padding: '5px 8px' }} />
                         </div>
                       </div>
                     );
@@ -466,7 +565,10 @@ export default function MultiDayCalculator() {
                   style={{ flex: '1 1 130px', fontWeight: 700 }}
                   placeholder={`Auto legs: ${Number(currentDay.actual_km || 0).toFixed(2)} km`}
                   value={currentDay.manualTotalKmOverride ?? ''}
-                  onChange={(e) => store.setDayTotalKmOverride(store.activeDayIndex, e.target.value)}
+                  onChange={(e) => {
+                    const res = store.setDayTotalKmOverride(store.activeDayIndex, e.target.value);
+                    setValidationMsg(res && !res.ok ? res.error : '');
+                  }}
                 />
                 {currentDay.manualTotalKmOverride != null && (
                   <button type="button" className="btn-secondary" style={{ minHeight: '36px', fontSize: '0.74rem', padding: '4px 10px' }} onClick={() => store.setDayTotalKmOverride(store.activeDayIndex, '')}>
@@ -499,7 +601,7 @@ export default function MultiDayCalculator() {
             showMinDays={false}
           />
 
-          <div className="card-highlight">
+          <div id="multiday-summary" className="card-highlight" style={{ scrollMarginTop: '76px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '6px' }}>
               <div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Tour Package Summary</div>
@@ -536,7 +638,10 @@ export default function MultiDayCalculator() {
                     style={{ flex: '1 1 130px', fontWeight: 700 }}
                     placeholder={`Sum of days: ${formatKm(tourTotals.calculated_distance_km)} km`}
                     value={store.packageTotalKmOverride ?? ''}
-                    onChange={(e) => store.setPackageTotalKmOverride(e.target.value)}
+                    onChange={(e) => {
+                      const res = store.setPackageTotalKmOverride(e.target.value);
+                      setValidationMsg(res && !res.ok ? res.error : '');
+                    }}
                   />
                   {tourTotals.is_total_distance_overridden && (
                     <button type="button" className="btn-secondary" style={{ minHeight: '36px', fontSize: '0.74rem', padding: '4px 10px' }} onClick={() => store.setPackageTotalKmOverride('')}>
@@ -547,7 +652,7 @@ export default function MultiDayCalculator() {
               </div>
             </div>
 
-            <div className="data-table-wrap" style={{ marginBottom: '11px' }}>
+            <div className="desktop-only-table data-table-wrap" style={{ marginBottom: '11px' }}>
               <table className="data-table">
                 <thead><tr><th>Day</th><th>Halt</th><th>KM</th><th>Method</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
                 <tbody>
@@ -555,13 +660,53 @@ export default function MultiDayCalculator() {
                     <tr key={`sum-${idx}`} onClick={() => store.setActiveDayIndex(idx)} style={{ cursor: 'pointer', background: idx === store.activeDayIndex ? 'var(--accent-gold-subtle)' : undefined }}>
                       <td style={{ fontWeight: 700 }}>Day {d.day_number}</td>
                       <td>{d.overnight_halt || '—'}</td>
-                      <td className="tabular">{formatKm(d.total_distance_km)}</td>
-                      <td style={{ fontSize: '0.73rem' }}>{d.tariff_method === 'day_rent' ? 'Day-Rent' : d.tariff_method === 'per_km' ? 'Per-KM' : 'Legacy'}</td>
+                      <td className="tabular">
+                        {formatKm(d.total_distance_km)}
+                        {d.is_day_km_overridden && <div style={{ marginTop: '2px' }}><DistanceBadge source="TOTAL_OVERRIDE" /></div>}
+                      </td>
+                      <td style={{ fontSize: '0.73rem' }}>{getMethodShortLabel(d.tariff_method, d.legacy_applied_method, d.is_manual_override)}</td>
                       <td className="tabular" style={{ textAlign: 'right', fontWeight: 700 }}>₹{formatINR(d.final_amount)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            <div className="mobile-only-cards" style={{ marginBottom: '11px' }}>
+              {tourTotals.days.map((d, idx) => {
+                const active = idx === store.activeDayIndex;
+                return (
+                  <button
+                    key={`msum-${idx}`}
+                    type="button"
+                    className="card-inset"
+                    onClick={() => store.setActiveDayIndex(idx)}
+                    style={{
+                      textAlign: 'left',
+                      width: '100%',
+                      borderColor: active ? 'var(--accent-gold)' : 'var(--border-subtle)',
+                      background: active ? 'var(--accent-gold-subtle)' : 'var(--card-inner-bg)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '0.84rem', color: 'var(--text-heading)' }}>Day {d.day_number}</strong>
+                        <span className="badge badge-manual" style={{ fontSize: '0.62rem' }}>
+                          {getMethodShortLabel(d.tariff_method, d.legacy_applied_method, d.is_manual_override)}
+                        </span>
+                      </div>
+                      <strong className="tabular" style={{ fontSize: '0.9rem', color: 'var(--text-heading)' }}>₹{formatINR(d.final_amount)}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      <span>Halt: {d.overnight_halt || '—'}</span>
+                      <span className="tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 700, color: 'var(--text-gold)' }}>
+                        {formatKm(d.total_distance_km)} km
+                        {d.is_day_km_overridden && <DistanceBadge source="TOTAL_OVERRIDE" />}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.81rem', marginBottom: '12px' }}>
@@ -635,6 +780,36 @@ export default function MultiDayCalculator() {
         isCopied={isCopied}
       />
 
+      <div className="sticky-mobile-total no-print" role="region" aria-label="Tour package total summary">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+            {tourTotals.days_count} Days • {formatKm(tourTotals.total_distance_km)} km{tourTotals.is_total_distance_overridden ? ' • Override' : ''}
+          </div>
+          <div className="tabular" style={{ fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-heading)', lineHeight: 1.2 }}>
+            ₹{formatINR(tourTotals.final_amount)}
+          </div>
+        </div>
+        <button type="button" className="btn-primary" style={{ minHeight: '38px', padding: '6px 14px', fontSize: '0.8rem', flexShrink: 0 }} onClick={scrollToSummary}>
+          Summary
+        </button>
+      </div>
+
+      <ConfirmModal
+        open={Boolean(pendingRemoveStop)}
+        title="Remove Stop"
+        message={`Remove "${pendingRemoveStop?.name}" from Day ${store.activeDayIndex + 1}?`}
+        confirmLabel="Remove Stop"
+        onCancel={() => setPendingRemoveStop(null)}
+        onConfirm={() => {
+          if (pendingRemoveStop) {
+            if (editingStopId === pendingRemoveStop.id) setEditingStopId(null);
+            store.removeStopFromDay(store.activeDayIndex, pendingRemoveStop.id);
+            clearDayManualDrafts(currentDay.id);
+          }
+          setPendingRemoveStop(null);
+        }}
+      />
+
       <ConfirmModal
         open={pendingRemoveDayIdx !== null}
         title="Delete Tour Day"
@@ -642,7 +817,12 @@ export default function MultiDayCalculator() {
         confirmLabel="Delete Day"
         onCancel={() => setPendingRemoveDayIdx(null)}
         onConfirm={() => {
-          if (pendingRemoveDayIdx !== null) store.removeDay(pendingRemoveDayIdx);
+          if (pendingRemoveDayIdx !== null) {
+            const removedId = store.days[pendingRemoveDayIdx]?.id;
+            if (removedId) clearDayManualDrafts(removedId);
+            setEditingStopId(null);
+            store.removeDay(pendingRemoveDayIdx);
+          }
           setPendingRemoveDayIdx(null);
         }}
       />

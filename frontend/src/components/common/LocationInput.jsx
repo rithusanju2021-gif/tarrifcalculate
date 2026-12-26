@@ -212,6 +212,7 @@ export default function LocationInput({
                 left: 0,
                 right: 0,
                 minWidth: 'min(100vw - 40px, 320px)',
+                maxWidth: 'calc(100vw - 32px)',
                 listStyle: 'none',
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-medium)',

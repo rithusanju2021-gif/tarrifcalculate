@@ -19,6 +19,8 @@ import {
   MessageCircle,
   Eye,
   Sparkles,
+  Edit2,
+  RotateCcw,
 } from 'lucide-react';
 import {
   useOneDayStore,
@@ -64,6 +66,8 @@ export default function OneDayCalculator() {
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [pendingRemoveStop, setPendingRemoveStop] = useState(null);
+  const [editingStopId, setEditingStopId] = useState(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [manualDrafts, setManualDrafts] = useState({});
   const [totalKmDraft, setTotalKmDraft] = useState('');
   const [showPreview, setShowPreview] = useState(false);
@@ -98,20 +102,39 @@ export default function OneDayCalculator() {
     }
   };
 
+  const handleUpdateStop = (stopId, loc) => {
+    const res = store.updateStop(stopId, loc);
+    if (!res?.ok) {
+      setValidationMsg(res?.error || 'Could not update stop location.');
+    } else {
+      setValidationMsg('');
+      setEditingStopId(null);
+      setManualDrafts({});
+      setOptSuggestion(null);
+      flashNotice(`Updated stop to "${loc.name || loc.display_name}".`);
+    }
+  };
+
   const handleApplyManualKm = (legKey) => {
     const raw = manualDrafts[legKey];
     if (raw === undefined) return;
-    if (raw === '') {
-      store.setManualLegKm(legKey, '');
-      return;
-    }
-    const num = parseFloat(raw);
-    if (!Number.isFinite(num) || num < 0) {
-      setValidationMsg('Manual distance must be a valid non-negative number.');
+    const res = store.setManualLegKm(legKey, raw);
+    if (res && !res.ok) {
+      setValidationMsg(res.error);
       return;
     }
     setValidationMsg('');
-    store.setManualLegKm(legKey, num);
+    if (raw === '') {
+      setManualDrafts((prev) => {
+        const next = { ...prev };
+        delete next[legKey];
+        return next;
+      });
+    }
+  };
+
+  const scrollToSummary = () => {
+    document.getElementById('oneday-summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleSuggestOptimizedOrder = async () => {
@@ -231,7 +254,7 @@ export default function OneDayCalculator() {
   };
 
   return (
-    <div className="page-wrapper">
+    <div className="page-wrapper has-sticky-total">
       <PrintableQuotationHeader
         title={store.tripName}
         vehicleName={`${selectedVehicle?.name || 'Tourist Vehicle'} (${selectedVehicle?.seating_capacity || '-'} Seater)`}
@@ -255,14 +278,14 @@ export default function OneDayCalculator() {
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
             <span className="badge badge-gold">One-Day &amp; Destination-to-Destination</span>
             <DistanceBadge source={isTotalOverridden ? 'TOTAL_OVERRIDE' : (store.routeSource || distSummary.distanceMode)} />
-            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setTotalKmDraft(''); setOptSuggestion(null); store.loadPreset(MADURAI_RAMESWARAM_PRESET); }}>
+            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setTotalKmDraft(''); setEditingStopId(null); setOptSuggestion(null); store.loadPreset(MADURAI_RAMESWARAM_PRESET); }}>
               Madurai–Rameswaram Preset
             </button>
-            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setTotalKmDraft(''); setOptSuggestion(null); store.loadPreset(CHENNAI_HERITAGE_PRESET); }}>
+            <button type="button" className="badge badge-manual" style={{ cursor: 'pointer' }} onClick={() => { setManualDrafts({}); setTotalKmDraft(''); setEditingStopId(null); setOptSuggestion(null); store.loadPreset(CHENNAI_HERITAGE_PRESET); }}>
               Chennai Heritage
             </button>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflowX: 'auto', paddingBottom: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflowX: 'auto', maxWidth: '100%', paddingBottom: '6px' }}>
             <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>Quick D2D:</span>
             {D2D_QUICK_ROUTES.map((r) => (
               <button
@@ -273,6 +296,7 @@ export default function OneDayCalculator() {
                 onClick={() => {
                   setManualDrafts({});
                   setTotalKmDraft('');
+                  setEditingStopId(null);
                   setOptSuggestion(null);
                   store.loadPreset({ tripName: r.tripName, stops: r.stops, includeReturn: false });
                 }}
@@ -376,17 +400,30 @@ export default function OneDayCalculator() {
                 <Navigation size={16} color="var(--accent-gold)" />
                 <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Route &amp; Sightseeing Stops</h2>
               </div>
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.75rem' }}
-                disabled={isOptimizing || store.stops.length < 3}
-                onClick={handleSuggestOptimizedOrder}
-                title="Uses OSRM Table matrix to suggest a shorter order without changing your list"
-              >
-                {isOptimizing ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
-                <span>Suggest Order</span>
-              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.75rem' }}
+                  disabled={isOptimizing || store.stops.length < 3}
+                  onClick={handleSuggestOptimizedOrder}
+                  title="Uses OSRM Table matrix to suggest a shorter order without changing your list"
+                >
+                  {isOptimizing ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                  <span>Suggest Order</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.75rem', color: 'var(--accent-rose)' }}
+                  disabled={store.stops.length === 0 && !isTotalOverridden}
+                  onClick={() => setConfirmResetOpen(true)}
+                  title="Clear all stops and distance overrides"
+                >
+                  <RotateCcw size={13} />
+                  <span>Reset Route</span>
+                </button>
+              </div>
             </div>
 
             {store.stops.length === 0 ? (
@@ -399,59 +436,78 @@ export default function OneDayCalculator() {
                   const isStart = idx === 0;
                   const isEnd = idx === store.stops.length - 1 && store.stops.length > 1;
                   const roleLabel = isStart ? 'Start' : isEnd ? 'Final Destination' : `Sightseeing #${idx}`;
+                  const isEditing = editingStopId === stop.id;
                   return (
                     <div
                       key={stop.id}
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
                         padding: '9px 10px',
                         borderRadius: 'var(--radius-md)',
                         background: 'var(--bg-surface-elevated)',
-                        border: '1px solid var(--border-subtle)',
+                        border: isEditing ? '1px solid var(--accent-gold)' : '1px solid var(--border-subtle)',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
-                        <span
-                          style={{
-                            width: '24px',
-                            height: '24px',
-                            borderRadius: '50%',
-                            background: isStart ? 'var(--accent-gold)' : isEnd ? 'var(--accent-cyan)' : 'var(--bg-surface)',
-                            color: isStart || isEnd ? '#fff' : 'var(--text-heading)',
-                            border: '1px solid var(--border-medium)',
-                            fontSize: '0.73rem',
-                            fontWeight: 800,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {idx + 1}
-                        </span>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '0.87rem', fontWeight: 700, color: 'var(--text-heading)', wordBreak: 'break-word' }}>{stop.name}</div>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                            {roleLabel}
-                            {stop.lat == null ? ' • Manual KM required' : ''}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '9px', flex: '1 1 145px', minWidth: 0 }}>
+                          <span
+                            style={{
+                              width: '24px',
+                              height: '24px',
+                              borderRadius: '50%',
+                              background: isStart ? 'var(--accent-gold)' : isEnd ? 'var(--accent-cyan)' : 'var(--bg-surface)',
+                              color: isStart || isEnd ? '#fff' : 'var(--text-heading)',
+                              border: '1px solid var(--border-medium)',
+                              fontSize: '0.73rem',
+                              fontWeight: 800,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {idx + 1}
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.87rem', fontWeight: 700, color: 'var(--text-heading)', wordBreak: 'break-word' }}>{stop.name}</div>
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                              {roleLabel}
+                              {stop.lat == null ? ' • Manual KM required' : ''}
+                            </div>
                           </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '3px', flexShrink: 0, marginLeft: 'auto' }}>
+                          <button type="button" className="btn-icon" onClick={() => setEditingStopId(isEditing ? null : stop.id)} aria-label={`Edit ${stop.name}`} title="Edit location">
+                            <Edit2 size={13} />
+                          </button>
+                          <button type="button" className="btn-icon" disabled={idx === 0} onClick={() => { setOptSuggestion(null); setManualDrafts({}); setEditingStopId(null); store.reorderStops(idx, idx - 1); }} aria-label={`Move ${stop.name} up`}>
+                            <MoveUp size={13} />
+                          </button>
+                          <button type="button" className="btn-icon" disabled={idx === store.stops.length - 1} onClick={() => { setOptSuggestion(null); setManualDrafts({}); setEditingStopId(null); store.reorderStops(idx, idx + 1); }} aria-label={`Move ${stop.name} down`}>
+                            <MoveDown size={13} />
+                          </button>
+                          <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} onClick={() => setPendingRemoveStop(stop)} aria-label={`Remove ${stop.name}`}>
+                            <Trash2 size={13} />
+                          </button>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', gap: '3px', flexShrink: 0 }}>
-                        <button type="button" className="btn-icon" disabled={idx === 0} onClick={() => { setOptSuggestion(null); setManualDrafts({}); store.reorderStops(idx, idx - 1); }} aria-label={`Move ${stop.name} up`}>
-                          <MoveUp size={13} />
-                        </button>
-                        <button type="button" className="btn-icon" disabled={idx === store.stops.length - 1} onClick={() => { setOptSuggestion(null); setManualDrafts({}); store.reorderStops(idx, idx + 1); }} aria-label={`Move ${stop.name} down`}>
-                          <MoveDown size={13} />
-                        </button>
-                        <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} onClick={() => setPendingRemoveStop(stop)} aria-label={`Remove ${stop.name}`}>
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
+                      {isEditing && (
+                        <div style={{ marginTop: '9px', paddingTop: '9px', borderTop: '1px solid var(--border-subtle)' }}>
+                          <LocationInput
+                            inputId={`oneday-edit-stop-${stop.id}`}
+                            label={`Replace "${stop.name}" with`}
+                            placeholder="Search new location or add custom..."
+                            showQuickChips={false}
+                            onSelectLocation={(loc) => handleUpdateStop(stop.id, loc)}
+                          />
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+                            <button type="button" className="btn-secondary" style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.75rem' }} onClick={() => setEditingStopId(null)}>
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -544,6 +600,7 @@ export default function OneDayCalculator() {
                             <td style={{ fontWeight: 600 }}>
                               {leg.from} → {leg.to}
                               {!leg.success && leg.error && <div style={{ fontSize: '0.71rem', color: 'var(--accent-rose)', fontWeight: 400 }}>{leg.error}</div>}
+                              {leg.preserved_from_error && <div style={{ fontSize: '0.7rem', color: 'var(--text-gold)', fontWeight: 500 }}>Refresh failed — kept prior valid distance.</div>}
                             </td>
                             <td className="tabular" style={{ fontWeight: 700, color: 'var(--text-gold)', whiteSpace: 'nowrap' }}>
                               {leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : '—'}
@@ -588,6 +645,9 @@ export default function OneDayCalculator() {
                         {!leg.success && leg.error && (
                           <div style={{ fontSize: '0.72rem', color: 'var(--accent-rose)', marginBottom: '4px' }}>{leg.error}</div>
                         )}
+                        {leg.preserved_from_error && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-gold)', marginBottom: '4px' }}>Refresh failed — kept prior valid distance.</div>
+                        )}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <span className="tabular" style={{ fontWeight: 800, color: 'var(--text-gold)' }}>
                             {leg.success ? `${Number(leg.distance_km).toFixed(2)} km` : 'Unavailable'}
@@ -598,12 +658,13 @@ export default function OneDayCalculator() {
                             min="0"
                             step="0.5"
                             placeholder="Manual km"
+                            aria-label={`Manual km for ${leg.from} to ${leg.to}`}
                             className="input-field tabular"
                             value={draftVal}
                             onChange={(e) => setManualDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
                             onBlur={() => handleApplyManualKm(key)}
                             onKeyDown={(e) => { if (e.key === 'Enter') handleApplyManualKm(key); }}
-                            style={{ width: '96px', minHeight: '32px', padding: '4px 7px', fontSize: '0.78rem' }}
+                            style={{ width: '112px', minHeight: '38px', padding: '5px 8px' }}
                           />
                         </div>
                       </div>
@@ -661,9 +722,11 @@ export default function OneDayCalculator() {
                       const raw = e.target.value;
                       setTotalKmDraft(raw);
                       if (raw === '') {
+                        setValidationMsg('');
                         store.clearManualTotalKmOverride();
                       } else {
-                        store.setManualTotalKmOverride(raw);
+                        const res = store.setManualTotalKmOverride(raw);
+                        setValidationMsg(res && !res.ok ? res.error : '');
                       }
                     }}
                   />
@@ -712,7 +775,7 @@ export default function OneDayCalculator() {
             onChangeAdditionalCharges={store.setAdditionalCharges}
           />
 
-          <div className="card-highlight">
+          <div id="oneday-summary" className="card-highlight" style={{ scrollMarginTop: '76px' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '12px' }}>
               <div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Quotation Summary</div>
@@ -817,6 +880,20 @@ export default function OneDayCalculator() {
         isCopied={isCopied}
       />
 
+      <div className="sticky-mobile-total no-print" role="region" aria-label="Trip total summary">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+            {finalKm.toFixed(1)} km{isTotalOverridden ? ' • Override' : ''}
+          </div>
+          <div className="tabular" style={{ fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-heading)', lineHeight: 1.2 }}>
+            ₹{formatINR(calc.final_amount)}
+          </div>
+        </div>
+        <button type="button" className="btn-primary" style={{ minHeight: '38px', padding: '6px 14px', fontSize: '0.8rem', flexShrink: 0 }} onClick={scrollToSummary}>
+          Breakdown
+        </button>
+      </div>
+
       <ConfirmModal
         open={Boolean(pendingRemoveStop)}
         title="Remove Stop"
@@ -824,10 +901,31 @@ export default function OneDayCalculator() {
         confirmLabel="Remove"
         onCancel={() => setPendingRemoveStop(null)}
         onConfirm={() => {
-          if (pendingRemoveStop) store.removeStop(pendingRemoveStop.id);
+          if (pendingRemoveStop) {
+            if (editingStopId === pendingRemoveStop.id) setEditingStopId(null);
+            store.removeStop(pendingRemoveStop.id);
+          }
           setManualDrafts({});
           setPendingRemoveStop(null);
           setOptSuggestion(null);
+        }}
+      />
+
+      <ConfirmModal
+        open={confirmResetOpen}
+        title="Reset Route"
+        message="Clear all stops, leg overrides, and total distance override? Your selected vehicle, tariff rates, and customer details will be kept."
+        confirmLabel="Reset Route"
+        onCancel={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          store.resetRoute();
+          setManualDrafts({});
+          setTotalKmDraft('');
+          setEditingStopId(null);
+          setOptSuggestion(null);
+          setValidationMsg('');
+          setConfirmResetOpen(false);
+          flashNotice('Route cleared. Add a starting location and destination to begin.');
         }}
       />
     </div>

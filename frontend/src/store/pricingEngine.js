@@ -27,6 +27,18 @@ export const SUPPORTED_METHODS = [
   'custom',
 ];
 
+export function getMethodShortLabel(tariffMethod, legacyAppliedMethod, isManualOverride = false) {
+  if (tariffMethod === 'per_km') return 'Per-KM (Min)';
+  if (tariffMethod === 'per_km_flat') return 'Per-KM (Flat)';
+  if (tariffMethod === 'fixed_daily') return 'Fixed Daily';
+  if (tariffMethod === 'hybrid') return 'Hybrid';
+  if (tariffMethod === 'custom') return 'Custom';
+  if (tariffMethod === 'legacy_fuel') {
+    return `Legacy M${legacyAppliedMethod || 1}${isManualOverride ? ' (Forced)' : ''}`;
+  }
+  return 'Day-Rent';
+}
+
 function parseToScaledBigInt(val, fallbackStr = '0', scaleDigits = 2) {
   if (val === null || val === undefined || val === '' || typeof val === 'boolean') {
     val = fallbackStr;
