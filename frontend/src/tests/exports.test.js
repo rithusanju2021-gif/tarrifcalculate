@@ -19,79 +19,63 @@ test('buildWhatsAppUrl prepends India +91 for 10-digit Indian numbers (AUD-030)'
   assert.ok(buildWhatsAppUrl('Hello', '').startsWith('https://wa.me/?text='));
 });
 
-test('buildLocalWhatsAppText shows ONLY Total Coverage KM and hides internal leg/sightseeing/formula details', () => {
+test('buildLocalWhatsAppText renders one-day Day-Rent with fuel & complete expense breakdown', () => {
   const calc = calculateTripTariff({
-    actual_km: 344.96,
-    local_sightseeing_km: 40,
-    trip_days: 1,
-    tariff_method: 'day_rent',
-    day_rent: 4500,
-    included_km: 300,
-    extra_km_rate: 22,
-    driver_bata: 600,
+    actual_km: 280.5,
+    trip_days: 2,
+    tariff_method: 'day_rent_fuel',
+    day_rent: 3000,
+    fuel_cost_per_km: 12.5,
+    driver_bata: 999,
+    driver_bata_mode: 'total',
+    manual_driver_bata_total: 800,
+    additional_charges: { toll: 300, parking: 120, additional: 200, other: 80, other_label: 'Hill Entry' },
   });
   const text = buildLocalWhatsAppText({
-    title: 'Madurai Tour',
+    title: 'Madurai Two-Day Day-Rent',
     vehicle_name: 'Innova Crysta',
     is_multiday: false,
     total_km: calc.total_coverage_km,
     total_cost: calc.final_amount,
-    details: {
-      legs: [
-        { from: 'Madurai', to: 'Rameswaram', distance_km: 172.46, duration_min: 180, source: 'LIVE' },
-        { from: 'Rameswaram', to: 'Madurai', distance_km: 172.50, duration_min: 210, source: 'MANUAL' },
-      ],
-      calculation: calc,
-    },
+    details: { calculation: calc },
   });
-  assert.ok(text.includes('*Total Coverage KM:* 384.96 km'));
-  assert.ok(text.includes('84.96 km'));
-  assert.ok(text.includes('₹6,969.12'));
-  assert.ok(!text.includes('172.46'));
-  assert.ok(!text.includes('344.96'));
-  assert.ok(!text.includes('40.00 km'));
-  assert.ok(!text.includes('Route Breakdown'));
-  assert.ok(!text.includes('_Formula:'));
-  assert.ok(!text.includes('LIVE'));
-  assert.ok(!text.includes('MANUAL'));
+  assert.ok(text.includes('*Total Distance:* 280.50 km'));
+  assert.ok(text.includes('Tariff Breakdown (Day-Rent)'));
+  assert.ok(text.includes('Vehicle Rent: ₹6,000.00'));
+  assert.ok(text.includes('Fuel Charges: ₹3,506.25'));
+  assert.ok(text.includes('Driver Batta: ₹800.00'));
+  assert.ok(text.includes('Toll: ₹300.00'));
+  assert.ok(text.includes('Parking: ₹120.00'));
+  assert.ok(text.includes('Additional Charges: ₹200.00'));
+  assert.ok(text.includes('Hill Entry: ₹80.00'));
+  assert.ok(text.includes('GRAND TOTAL: ₹11,006.25'));
 });
 
-test('buildLocalWhatsAppText includes multi-day min_day_adjustment, package charges & hides per-day routes/KM', () => {
+test('buildLocalWhatsAppText renders multi-day day-wise summary & combined expenses', () => {
   const tour = calculateMultiDayTour(
     [
-      { day_number: 1, title: 'Day 1', actual_km: 180, local_sightseeing_km: 20, tariff_method: 'day_rent', day_rent: 3000, included_km: 250, extra_km_rate: 16, driver_bata: 500, stops: [{ name: 'Madurai' }, { name: 'Rameswaram' }] },
+      { day_number: 1, title: 'Day 1', actual_km: 200, tariff_method: 'km_wise', km_rate: 18, driver_bata: 400, additional_charges: { toll: 150 } },
+      { day_number: 2, title: 'Day 2', actual_km: 250, tariff_method: 'day_rent_fuel', day_rent: 3000, fuel_cost_per_km: 12, driver_bata: 500, additional_charges: { parking: 100 } },
     ],
     2,
-    { toll: 500, permit: 250 }
+    { additional: 250 }
   );
-  assert.equal(tour.total_coverage_km, 200);
   const text = buildLocalWhatsAppText({
-    title: 'Short Tour',
+    title: 'Mixed 2-Day Tour',
     vehicle_name: 'Maruti Ertiga',
     is_multiday: true,
     total_km: tour.total_coverage_km,
     total_cost: tour.final_amount,
     details: {
       days: tour.days,
-      summary: {
-        days_count: tour.days_count,
-        chargeable_days: tour.chargeable_days,
-        total_coverage_km: tour.total_coverage_km,
-        total_distance_km: tour.total_distance_km,
-        base_rental: tour.base_rental,
-        extra_km_charge: tour.extra_km_charge,
-        fuel_charge: tour.fuel_charge,
-        driver_bata_total: tour.driver_bata_total,
-        min_day_adjustment: tour.min_day_adjustment,
-        additional_charges_total: tour.additional_charges_total,
-      },
+      summary: tour,
     },
   });
-  assert.ok(text.includes('*Total Coverage KM:* 200.00 km'));
-  assert.ok(text.includes('Min Billing Day Adjustment: ₹3,500.00'));
-  assert.ok(text.includes('Other Applicable Charges: ₹750.00'));
-  assert.ok(text.includes('GRAND TOTAL: ₹7,750.00'));
-  assert.ok(!text.includes('Madurai -> Rameswaram'));
-  assert.ok(!text.includes('180.00'));
-  assert.ok(!text.includes('20.00 km'));
+  assert.ok(text.includes('*Total Distance:* 450.00 km'));
+  assert.ok(text.includes('Day 1 (KM-Wise, 200.00 km): ₹4,150.00'));
+  assert.ok(text.includes('Day 2 (Day-Rent, 250.00 km): ₹6,600.00'));
+  assert.ok(text.includes('Toll: ₹150.00'));
+  assert.ok(text.includes('Parking: ₹100.00'));
+  assert.ok(text.includes('Additional Charges: ₹250.00'));
+  assert.ok(text.includes('GRAND TOTAL: ₹11,000.00'));
 });

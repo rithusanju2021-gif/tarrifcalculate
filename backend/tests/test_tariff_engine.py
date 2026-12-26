@@ -178,9 +178,55 @@ def test_combined_methods_a_through_h_and_prompt_example():
     over_disc = calculate_trip_tariff(actual_km=10, tariff_method="per_km_flat", km_rate=10, discount=99999)
     assert over_disc["final_amount_paise"] == 0
 
-    # Compare returns all 7 single-trip methods
+    # Compare returns all 9 supported methods (2 primary + 7 legacy)
     cmp_list = compare_tariff_methods(actual_km=350, day_rent=1600, included_km=250, extra_km_rate=16, km_rate=16, driver_bata=200)
-    assert len(cmp_list) == 7
+    assert len(cmp_list) == 9
+
+    # Multi-day 4-day all Day-Rent (TEST 3)
+    all_dr = calculate_multiday_tour(
+        days_data=[
+            {"day_number": i + 1, "actual_km": km, "tariff_method": "day_rent_fuel", "day_rent": 3000, "fuel_cost_per_km": 12, "driver_bata": 500}
+            for i, km in enumerate([200, 250, 180, 220])
+        ],
+        min_billing_days=1,
+        package_additional_charges={"toll": 400},
+    )
+    assert all_dr["final_amount_paise"] == 2460000
+    assert all_dr["fuel_charge_paise"] == 1020000
+    assert all_dr["toll_total_paise"] == 40000
+
+    # Multi-day 4-day all KM-Wise (TEST 4)
+    all_kw = calculate_multiday_tour(
+        days_data=[
+            {"day_number": i + 1, "actual_km": km, "tariff_method": "km_wise", "km_rate": 18, "driver_bata": 500}
+            for i, km in enumerate([200, 250, 180, 220])
+        ],
+        min_billing_days=1,
+        package_additional_charges={"parking": 250},
+    )
+    assert all_kw["final_amount_paise"] == 1755000
+    assert all_kw["fuel_charge_paise"] == 0
+    assert all_kw["parking_total_paise"] == 25000
+
+    # Multi-day 4-day mixed + different batta + day & package expenses (TEST 5 & 6)
+    mixed = calculate_multiday_tour(
+        days_data=[
+            {"day_number": 1, "actual_km": 200, "tariff_method": "km_wise", "km_rate": 18, "driver_bata": 400, "driver_bata_mode": "daily", "additional_charges": {"toll": 150}},
+            {"day_number": 2, "actual_km": 250, "tariff_method": "day_rent_fuel", "day_rent": 3000, "fuel_cost_per_km": 12, "driver_bata": 999, "driver_bata_mode": "total", "manual_driver_bata_total": 550, "additional_charges": {"parking": 100}},
+            {"day_number": 3, "actual_km": 180, "tariff_method": "km_wise", "km_rate": 19.5, "driver_bata": 600, "driver_bata_mode": "daily", "additional_charges": {"additional": 200}},
+            {"day_number": 4, "actual_km": 220.5, "tariff_method": "day_rent_fuel", "day_rent": 3200, "fuel_cost_per_km": 12.5, "driver_bata": 450, "driver_bata_mode": "daily", "additional_charges": {"other": 75.5}},
+        ],
+        min_billing_days=1,
+        package_additional_charges={"toll": 300, "parking": 150, "additional": 250, "other": 100},
+    )
+    assert mixed["base_rental_paise"] == 1331000
+    assert mixed["fuel_charge_paise"] == 575625
+    assert mixed["driver_bata_total_paise"] == 200000
+    assert mixed["toll_total_paise"] == 45000
+    assert mixed["parking_total_paise"] == 25000
+    assert mixed["additional_fee_total_paise"] == 45000
+    assert mixed["other_total_paise"] == 17550
+    assert mixed["final_amount_paise"] == 2239175
 
     # Multi-day package night charge, discount & total KM override
     md = calculate_multiday_tour(

@@ -19,9 +19,15 @@ import DistanceBadge from '../components/common/DistanceBadge';
 import { formatINR, formatKm } from '../services/exportService';
 
 const METHOD_NAMES = {
+  km_wise: 'KM-Wise',
+  day_rent_fuel: 'Day-Rent',
   day_rent: 'Day-Rent',
-  per_km: 'Per-KM',
-  legacy_fuel: 'RTT Fuel',
+  per_km: 'KM-Wise',
+  per_km_flat: 'KM-Wise',
+  fixed_daily: 'Day-Rent',
+  hybrid: 'Day-Rent',
+  custom: 'Day-Rent',
+  legacy_fuel: 'Day-Rent',
 };
 
 export default function DashboardOverview({ setActiveTab, backendStatus, onRefreshHealth }) {

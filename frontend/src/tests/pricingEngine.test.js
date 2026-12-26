@@ -94,7 +94,58 @@ test('Combined Methods A-H, prompt Innova 350km example, night/discount & PY par
   assert.equal(calculateTripTariff({ actual_km: 100, tariff_method: 'per_km_flat', trip_type: 'one_way', km_rate: 15, one_way_km_rate: 18, round_trip_km_rate: 14 }).final_amount_paise, 180000);
   assert.equal(calculateTripTariff({ actual_km: 100, tariff_method: 'per_km_flat', trip_type: 'round_trip', km_rate: 15, one_way_km_rate: 18, round_trip_km_rate: 14 }).final_amount_paise, 140000);
   assert.equal(calculateTripTariff({ actual_km: 10, tariff_method: 'per_km_flat', km_rate: 10, discount: 99999 }).final_amount_paise, 0);
-  assert.equal(compareTariffMethods({ actual_km: 350, day_rent: 1600, included_km: 250, extra_km_rate: 16, km_rate: 16, driver_bata: 200 }).length, 7);
+  assert.equal(compareTariffMethods({ actual_km: 350, day_rent: 1600, included_km: 250, extra_km_rate: 16, km_rate: 16, driver_bata: 200 }).length, 9);
+
+  // Tests 3, 4, 5 & 6 — two-method JS parity with Python
+  const allDr = calculateMultiDayTour(
+    [200, 250, 180, 220].map((km, i) => ({
+      day_number: i + 1,
+      actual_km: km,
+      tariff_method: 'day_rent_fuel',
+      day_rent: 3000,
+      fuel_cost_per_km: 12,
+      driver_bata: 500,
+    })),
+    1,
+    { toll: 400 }
+  );
+  assert.equal(allDr.final_amount_paise, 2460000);
+  assert.equal(allDr.fuel_charge_paise, 1020000);
+  assert.equal(allDr.toll_total_paise, 40000);
+
+  const allKw = calculateMultiDayTour(
+    [200, 250, 180, 220].map((km, i) => ({
+      day_number: i + 1,
+      actual_km: km,
+      tariff_method: 'km_wise',
+      km_rate: 18,
+      driver_bata: 500,
+    })),
+    1,
+    { parking: 250 }
+  );
+  assert.equal(allKw.final_amount_paise, 1755000);
+  assert.equal(allKw.fuel_charge_paise, 0);
+  assert.equal(allKw.parking_total_paise, 25000);
+
+  const mixed = calculateMultiDayTour(
+    [
+      { day_number: 1, actual_km: 200, tariff_method: 'km_wise', km_rate: 18, driver_bata: 400, driver_bata_mode: 'daily', additional_charges: { toll: 150 } },
+      { day_number: 2, actual_km: 250, tariff_method: 'day_rent_fuel', day_rent: 3000, fuel_cost_per_km: 12, driver_bata: 999, driver_bata_mode: 'total', manual_driver_bata_total: 550, additional_charges: { parking: 100 } },
+      { day_number: 3, actual_km: 180, tariff_method: 'km_wise', km_rate: 19.5, driver_bata: 600, driver_bata_mode: 'daily', additional_charges: { additional: 200 } },
+      { day_number: 4, actual_km: 220.5, tariff_method: 'day_rent_fuel', day_rent: 3200, fuel_cost_per_km: 12.5, driver_bata: 450, driver_bata_mode: 'daily', additional_charges: { other: 75.5 } },
+    ],
+    1,
+    { toll: 300, parking: 150, additional: 250, other: 100 }
+  );
+  assert.equal(mixed.base_rental_paise, 1331000);
+  assert.equal(mixed.fuel_charge_paise, 575625);
+  assert.equal(mixed.driver_bata_total_paise, 200000);
+  assert.equal(mixed.toll_total_paise, 45000);
+  assert.equal(mixed.parking_total_paise, 25000);
+  assert.equal(mixed.additional_fee_total_paise, 45000);
+  assert.equal(mixed.other_total_paise, 17550);
+  assert.equal(mixed.final_amount_paise, 2239175);
 
   const md = calculateMultiDayTour(
     [{ day_number: 1, actual_km: 200, tariff_method: 'day_rent', day_rent: 2000, included_km: 250, driver_bata: 300 }],

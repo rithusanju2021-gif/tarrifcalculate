@@ -1,30 +1,58 @@
-# RTTTarrif — Rithish Tours & Travels Vehicle Distance & Tour Tariff Calculator (v3.2)
+# RTTTarrif — Rithish Tours & Travels Vehicle Distance & Tour Tariff Calculator
 
-Production-ready, stateless full-stack vehicle distance & tour tariff calculator built exclusively for **Rithish Tours & Travels**, prepared for **private GitHub + Vercel (Frontend) + Render (Backend)** deployment.
+Production-ready, stateless full-stack vehicle distance & tour tariff calculator built exclusively for **Rithish Tours & Travels**, prepared for **private GitHub + Vercel (Frontend) + Render (Backend)** deployment (`APP_VERSION` / `package.json`: `3.2.0`).
 
 > **Website Protection:** Completely independent from `https://rithishtoursandtravels.in/`. Nothing in this repository modifies that website.
 
 ---
 
-## 1. Introduction
-RTTTarrif lets tour operators calculate verified South India road distances, exact tariff breakdowns, and print- or WhatsApp-ready quotations for one-day trips and unlimited multi-day tour packages across **Tamil Nadu, Kerala, Karnataka, Andhra Pradesh, Telangana, and Puducherry** — with zero permanent database and zero mandatory paid APIs.
+## 1. Project Overview
+RTTTarrif lets travel operators enter dynamic routes (India or worldwide), compute verified road distances via OpenStreetMap/OSRM with full manual fallback, calculate exact INR tariffs using **two clear calculation methods** (**KM-Wise** and **Day-Rent** with Fuel/KM), mix calculation methods freely across multi-day tour packages, and generate clean, logo-branded PDF, print, and WhatsApp quotations — with zero permanent database and zero mandatory paid APIs.
 
-## 2. Features
-- **Dashboard Overview:** Active fleet count, live One-Day / Multi-Day draft totals, recent session quotes, Render API status pill with automatic cold-start retry, and persistence summary.
-- **One-Day Trip Calculator:** Multiple sightseeing stops, add/remove/reorder stops, return-to-start toggle, preset circuits (`Madurai → Rameswaram → Dhanushkodi → Pamban Bridge`, Chennai Heritage), optional OSRM `/table/v1/driving/` stop-order suggestion, manual leg overrides, customer validation warnings, additional charges, and step-by-step explanation.
-- **Multi-Day Tour Package Calculator:** Unlimited days, duplicate/delete/reorder days, per-day stops & tariff overrides, safe overnight halt sync (never assigns fake coordinates), full itinerary toggle, minimum billing days, and package toll/permit/parking/other charges.
-- **Vehicle Management:** 8 starter vehicles (Swift Dzire, Toyota Etios, Maruti Ertiga, Toyota Innova, Innova Crysta, Tempo Traveller 12- & 17-seater, Force Urbania), search, add/edit/duplicate/toggle/delete, and tariff comparison modal. **All configured rates are preserved.**
-- **Centralized Exact Tariff Engine:** Day-Rent, Per-KM (with minimum billing), and Legacy RTT M1/M2 methods — exact `Decimal` (Python) and `BigInt` integer-paise (JS) parity with genuine Indian Lakh/Crore grouping (`₹12,34,567.89`).
-- **Location Search & Road Routing:** 102-entry offline South India catalog (districts, cities, pilgrimage towns, airports, railway stations, bus terminals), explicit `Search OSM` Nominatim lookup (≥1.1s throttled, cached, district extracted), strict OSRM road distances (never substitutes straight-line math), and route status badges (`LIVE`, `CACHED`, `MANUAL`, `MIXED`, `PARTIAL`, `UNAVAILABLE`).
-- **Quotations & Exports:** Branded Quotation Preview modal, printable view (`@media print`), ReportLab server PDF (on Render) with lazy-loaded `jsPDF` client fallback, unified 2-decimal WhatsApp quotation text, and India `+91` `wa.me` share links.
-- **Session History & JSON Backup/Restore:** `sessionStorage` tab history, `localStorage` fleet/letterhead persistence, strict validated JSON import (`<= 1 MB`, `<= 200` vehicles) with overwrite confirmation.
+---
+
+## 2. Core Features
+
+- **Two Clear Tariff Calculation Methods (`KM-Wise` & `Day-Rent`):**
+  - **KM-Wise (`km_wise`):** `(Total Distance × Rate/KM) + Driver Batta + Expenses (+ Night − Discount)`.
+  - **Day-Rent (`day_rent_fuel`):** `(Days × Daily Vehicle Rent) + (Total Distance × Fuel Rate/KM) + Driver Batta + Expenses (+ Night − Discount)`.
+  - Exact parity between Python `Decimal` (`ROUND_HALF_UP`) and JavaScript `BigInt` integer paise with Indian Lakh/Crore formatting (`₹12,34,567.89`).
+  - Full formula reference & worked examples: [`docs/TARIFF_CALCULATIONS.md`](docs/TARIFF_CALCULATIONS.md).
+- **One-Day Trip Calculator:**
+  - Editable starting location, unlimited sightseeing stops, final destination, add/remove/edit/reorder stops, return-to-start toggle, quick destination-to-destination presets, optional OSRM stop-order suggestion, editable **Number of Days**, **KM-Wise** / **Day-Rent** toggle, mutually exclusive **Driver Batta** (`Per Day` vs `Manual Total`), **Local Sightseeing KM**, independent **Total Journey Distance Override**, and itemized expenses (`Additional Charges`, `Toll`, `Parking`, `Other Expenses`).
+- **Multi-Day Tour Package Calculator:**
+  - Unlimited tour days, add/duplicate/delete/reorder days, overnight halts with safe next-day start sync (never copies mismatched coordinates).
+  - **Mixed calculation methods across days:** Configure Day 1 as `KM-Wise`, Day 2 as `Day-Rent`, Day 3 as `KM-Wise`, Day 4 as `Day-Rent`, etc., each with independent rates, batta mode/value, local sightseeing KM, distance override, and **per-day expenses**.
+  - **`Apply This Method & Rates to All Days`** convenience button (copies method, rates, batta mode/value, night charge, and discount while keeping each day's stops, routes, overrides, halt, and per-day expenses intact).
+  - Separate **overall trip-level expenses** aggregated cleanly without double-counting.
+- **Distance Calculation & Manual Distance Entry:**
+  - Instant offline autocomplete from a 102-entry South India catalog (districts, cities, pilgrimage towns, airports, railway stations, bus terminals — never calls Nominatim on keystroke).
+  - Explicit **global** Nominatim `Search OSM` lookup (no country lock; preserves `place_id`, `district`, `state`, `country`).
+  - Strict OSRM road distances (`LIVE`, `CACHED`, `MANUAL`, `MIXED`, `PARTIAL`, `UNAVAILABLE`, `TOTAL_OVERRIDE`, `NEEDS_RECALCULATION`) — **never substitutes straight-line distance**.
+  - Editing a stop preserves manual distance on touching legs (`NEEDS_RECALCULATION`) and leaves unrelated manual legs untouched; per-leg `Recalc`, manual leg KM, **Local Sightseeing KM**, and independent **Total Journey Distance Override** never block quoting when external APIs fail.
+  - Falls back to direct client-side OSRM when the backend sleeps or `> 30` stops are entered; deduplicates in-flight route requests.
+- **Driver Batta & Additional Expenses:**
+  - Mutually exclusive `driver_bata_mode`: **Per Day** (`chargeable_days × driver_bata`) or **Manual Total** (`manual_driver_bata_total` once) — never both simultaneously.
+  - Tracks **Additional Charges**, **Toll**, **Parking**, **State Permit** (optional/legacy), and **Other Expenses** (custom label), plus optional **Night Charge** and **Discount**.
+- **Vehicle Management:**
+  - 8 starter vehicles (Swift Dzire, Toyota Etios, Maruti Ertiga, Toyota Innova, Innova Crysta, Tempo Traveller 12- & 17-seater, Force Urbania) defaulting to `day_rent_fuel` (One-Day) and `km_wise` (Multi-Day).
+  - Search, add, edit, duplicate, activate/deactivate, delete, and side-by-side `KM-Wise` vs `Day-Rent` tariff comparison modal.
+- **PDF Quotations, Logo, Browser Print & WhatsApp:**
+  - Branded Quotation Preview modal, backend **ReportLab** A4 PDF (`POST /api/exports/pdf`), lazy-loaded **jsPDF** client fallback, `@media print` A4 output, unified WhatsApp text with day-wise summaries and itemized expenses, and India `+91` `wa.me` links.
+  - Embeds the official logo centered on Page 1 and repeated in the header of Pages 2+ with preserved aspect ratio and compact pagination (zero Page 1 voids, zero orphan Grand Total banners, zero blank trailing print pages).
+- **Dashboard, Session History & JSON Backup/Restore:**
+  - Responsive workspace (`320px`–`1920px`), Light/Dark theme, Render cold-start health pill (`Waking Up` + auto-retry), `sessionStorage` tab history, `localStorage` fleet/letterhead persistence, and validated JSON import/export (`<= 1 MB`, `<= 200` vehicles).
+
+---
 
 ## 3. Technology Stack
 - **Frontend (`frontend/`):** React 19, Vite 8, JavaScript (ESM), Zustand 5, Axios, `lucide-react`, `jspdf` (lazy dynamic import), custom CSS-variable Light/Dark design system, `oxlint`.
-- **Backend (`backend/`):** Python 3.12 (Render), FastAPI, Pydantic v2, Uvicorn, `httpx`, ReportLab PDF, `python-dotenv`, `pytest`.
+- **Backend (`backend/`):** Python `3.12` on Render (`3.10+` locally), FastAPI, Pydantic v2, Uvicorn, `httpx`, ReportLab PDF, `python-dotenv`, `pytest`.
 - **External Free Services:** OpenStreetMap OSRM (`router.project-osrm.org`) & Nominatim (`nominatim.openstreetmap.org`).
-- **Database:** **None required** (stateless API + browser storage).
-- **Primary Hosting:** **Vercel** (Frontend) + **Render** (Backend) via **Private GitHub Repository**.
+- **Database:** **None** (stateless API + browser `localStorage` / `sessionStorage`).
+- **Deployment:** **Vercel** (Frontend) + **Render** (Backend) via **Private GitHub Repository**.
+
+---
 
 ## 4. Architecture Diagram
 
@@ -35,98 +63,117 @@ flowchart LR
     SPA["React 19 + Vite 8 SPA\nLazy Routes + BigInt Tariff Engine\nlocalStorage + sessionStorage"]
   end
   subgraph Render["Render Free (Root: backend/)"]
-    API["FastAPI + Uvicorn (Python 3.12)\nPydantic v2 + Decimal Engine\nCORS Regex + Rate Limit + ReportLab PDF"]
+    API["FastAPI + Uvicorn\nPydantic v2 + Decimal Engine\nCORS Allowlist + Rate Limit + ReportLab PDF"]
   end
   OSRM["OSRM Road Routing & Table API"]
-  Nom["Nominatim Explicit Geocoding API"]
+  Nom["Nominatim Global Geocoding API"]
 
   User --> SPA
   SPA -->|"HTTPS JSON (VITE_API_BASE_URL)"| API
   API -->|"Throttled >=1.1s + TTL Cache + Retry"| OSRM
   API -->|"Explicit Search Only + TTL Cache"| Nom
-  SPA -.->|"Offline Fallback (Direct OSRM + jsPDF)"| OSRM
+  SPA -.->|"Offline / >30 Stops Fallback + jsPDF"| OSRM
 ```
 
-## 5. Folder Structure
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full component responsibilities.
+
+---
+
+## 5. Verified Folder Structure
 
 ```text
 RTTTarrif/
 ├── frontend/                  # Vercel Root Directory
-│   ├── public/                # Static assets (+ _headers/_redirects)
+│   ├── public/
+│   │   ├── Centered Rithish Tours Logo.png   # Official logo (NO space before .png)
+│   │   ├── _headers
+│   │   ├── _redirects
+│   │   ├── favicon.svg
+│   │   └── icons.svg
 │   ├── src/
 │   │   ├── assets/
 │   │   ├── components/
 │   │   │   ├── common/        # ConfirmModal, CustomerInfoCard, DistanceBadge, ErrorBoundary, LocationInput, MethodBadge, PrintableQuotationHeader, QuotationPreviewModal, TariffPanel
-│   │   │   └── features/      # oneday/, multiday/, vehicles/
-│   │   ├── pages/             # DashboardPage + lazy-loaded feature pages
-│   │   ├── layouts/           # AppLayout, Header, Sidebar, MobileNav
-│   │   ├── hooks/             # useBackendHealth (cold-start auto-retry)
-│   │   ├── services/          # apiClient, exportService (lazy jsPDF), storageService
-│   │   ├── store/             # pricingEngine (BigInt) + Zustand stores
-│   │   ├── data/              # destinations.js (102 entries)
+│   │   │   └── features/      # oneday/OneDayCalculator, multiday/MultiDayCalculator, vehicles/VehicleManager
 │   │   ├── config/            # env.js (normalizes VITE_API_BASE_URL)
+│   │   ├── data/              # destinations.js (102 entries)
+│   │   ├── hooks/             # useBackendHealth (cold-start auto-retry)
+│   │   ├── layouts/           # AppLayout, Header, Sidebar, MobileNav
+│   │   ├── pages/             # DashboardPage + lazy-loaded feature pages
+│   │   ├── services/          # apiClient, exportService (ReportLab + lazy jsPDF), storageService
+│   │   ├── store/             # pricingEngine (BigInt) + Zustand stores
+│   │   ├── styles/            # index.css (responsive + @media print)
+│   │   ├── tests/             # 27 Node test runner tests
 │   │   ├── utils/             # apiUrl, itinerary, locationSearch, validators
-│   │   ├── styles/            # index.css
-│   │   ├── tests/             # 20 Node test runner tests
 │   │   ├── App.jsx
 │   │   └── main.jsx
-│   ├── package.json
-│   ├── vite.config.js
-│   ├── vercel.json            # Vercel SPA rewrites & security headers
 │   ├── .env.example
-│   └── README.md
+│   ├── package.json
+│   ├── README.md
+│   ├── vercel.json
+│   └── vite.config.js
 ├── backend/                   # Render Root Directory
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── routes/        # health, vehicles, routing, calculator, exports
 │   │   │   └── dependencies.py
 │   │   ├── core/
-│   │   │   ├── tariff_engine/ # Exact Decimal calculation engine
-│   │   │   ├── distance_engine/ # OSRM provider (pooled + retry), TTLCache, 2-opt, throttle
-│   │   │   ├── location_engine/ # 102-entry catalog + Nominatim (with district)
-│   │   │   └── security.py    # LRU rate limiter, safe proxy IP, 128 KB body cap, headers
+│   │   │   ├── distance_engine/ # base, cache, osrm_provider, service, throttle
+│   │   │   ├── location_engine/ # destinations (102 entries), nominatim_provider
+│   │   │   ├── tariff_engine/   # engine.py (Decimal rounding + paise parity)
+│   │   │   └── security.py      # LRU rate limiter, safe proxy IP, 128 KB body cap, headers
+│   │   ├── models/
+│   │   ├── schemas/           # requests.py (Pydantic v2)
 │   │   ├── services/          # quotation_service (ReportLab + WhatsApp), vehicle_catalog_service
-│   │   ├── schemas/           # Pydantic v2 models
-│   │   ├── models/            # Domain dataclass re-exports
 │   │   ├── utils/             # formatting.py
 │   │   ├── config.py          # Env config + startup validation + CORS regex guard
-│   │   └── main.py            # FastAPI app factory & request logging
-│   ├── tests/                 # 31 pytest unit & integration tests + parity_cases.json
-│   ├── requirements.txt
-│   ├── pyproject.toml
-│   ├── render.yaml            # Backend-scoped Render Blueprint
+│   │   ├── main.py            # FastAPI app factory & request logging
+│   │   └── worker.py          # Optional Worker adapter entrypoint
+│   ├── tests/                 # 35 pytest tests + parity_cases.json
 │   ├── .env.example
-│   └── README.md
+│   ├── pyproject.toml
+│   ├── README.md
+│   ├── render.yaml
+│   └── requirements.txt
 ├── docs/
-│   ├── PROJECT_AUDIT.md
-│   ├── ARCHITECTURE.md
 │   ├── API_DOCUMENTATION.md
+│   ├── ARCHITECTURE.md
+│   ├── AUDIT_CHANGELOG_V3_1.md
+│   ├── CHANGELOG.md
 │   ├── DEPLOYMENT.md
+│   ├── DEPLOYMENT_PREPARATION.md
+│   ├── PDF_GENERATION.md
+│   ├── PROJECT_AUDIT.md
+│   ├── RTT_V3_FINAL_INDEPENDENT_AUDIT.md
 │   ├── SECURITY.md
-│   ├── TESTING.md
-│   └── CHANGELOG.md
+│   ├── TARIFF_CALCULATIONS.md
+│   └── TESTING.md
 ├── scripts/                   # dev-backend.ps1, dev-frontend.ps1, verify-all.ps1
-├── render.yaml                # Monorepo Render Blueprint (rootDir: backend)
-├── cloudflare/                # Optional archived Cloudflare alternative config
 ├── .editorconfig
 ├── .gitignore
 ├── LICENSE
-└── README.md
+├── README.md
+├── render.yaml                # Monorepo Render Blueprint (rootDir: backend)
+└── vercel.json
 ```
 
-## 6. Windows Prerequisites
-- **Node.js** `>=20.19.0` (Node 22 LTS recommended) & npm 10+
-- **Python** `3.11+` (`3.12.7` on Render)
-- **Git** (`git --version` or `C:\Program Files\Git\bin\git.exe`)
+---
 
-## 7. Frontend Installation
+## 6. Installation & Local Development (Windows PowerShell)
+
+### Prerequisites
+- **Node.js** `>= 20.19.0` & npm 10+
+- **Python** `3.10+` (`3.12.7` on Render)
+- **Git**
+
+### Frontend Setup
 ```powershell
 cd frontend
 npm install
 Copy-Item .env.example .env.local
 ```
 
-## 8. Backend Installation
+### Backend Setup
 ```powershell
 cd backend
 python -m venv venv
@@ -135,84 +182,103 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-## 9. Environment Variables
-- **Frontend (`frontend/.env.example`):**
-  - `VITE_API_BASE_URL` — e.g. `https://your-backend.onrender.com` *(or with `/api` — normalized automatically!)*; locally use `/api` (Vite proxy) or `http://127.0.0.1:8000`.
-- **Backend (`backend/.env.example`):**
-  - `APP_ENV`, `APP_VERSION` (`3.2.0`), `APP_DEBUG` (`false`)
-  - `CORS_ALLOWED_ORIGINS` (exact Vercel production domain, no trailing slash)
-  - `CORS_ALLOWED_ORIGIN_REGEX` (optional strictly scoped preview regex, e.g. `^https://rtt-tariff(-[a-z0-9-]+)?\.vercel\.app$`)
-  - `ROUTING_PROVIDER`, `OSRM_BASE_URL`, `GEOCODING_PROVIDER`, `NOMINATIM_BASE_URL`, `NOMINATIM_USER_AGENT`
-  - `UPSTREAM_TIMEOUT_SECONDS`, `UPSTREAM_MIN_INTERVAL_SECONDS`, `CACHE_TTL_SECONDS`, `CACHE_MAX_ENTRIES`
-  - `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_MAX_CLIENTS`, `TRUST_PROXY_HEADERS` (`true` on Render), `MAX_REQUEST_BODY_BYTES`
-
-## 10. Local Development
+### Run Locally
 ```powershell
-# Terminal 1 — FastAPI (http://127.0.0.1:8000)
+# Terminal 1 — FastAPI backend (http://127.0.0.1:8000)
 .\scripts\dev-backend.ps1
 
-# Terminal 2 — Vite (http://localhost:5173)
+# Terminal 2 — Vite frontend (http://localhost:5173)
 .\scripts\dev-frontend.ps1
 ```
 
-## 11. API Documentation
-Full specification: [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md). Interactive Swagger docs are enabled in development (`http://127.0.0.1:8000/docs`) and automatically disabled (`404`) when `APP_ENV=production`.
+---
 
-## 12. Testing
-Full results & QA report: [`docs/TESTING.md`](docs/TESTING.md).
+## 7. Environment Variables
+
+### Frontend (`frontend/.env.example`)
+| Variable | Description |
+| --- | --- |
+| `VITE_API_BASE_URL` | Backend base URL with or without `/api` suffix (normalized automatically). Local proxy: `/api`; direct local: `http://127.0.0.1:8000`; Render: `https://your-backend.onrender.com`. Never store secrets in `VITE_*`. |
+
+### Backend (`backend/.env.example`)
+| Variable | Description |
+| --- | --- |
+| `APP_ENV`, `APP_VERSION`, `APP_DEBUG` | `development` or `production` (`APP_DEBUG` forced off in production; `/docs` disabled in production). |
+| `CORS_ALLOWED_ORIGINS` | Exact comma-separated Vercel production origin(s), no trailing slash. Wildcard `*` forbidden in production. |
+| `CORS_ALLOWED_ORIGIN_REGEX` | Optional strictly scoped regex for Vercel Preview deployments (e.g. `^https://rtt-tariff(-[a-z0-9-]+)?\.vercel\.app$`). Overbroad patterns rejected at startup. |
+| `ROUTING_PROVIDER`, `OSRM_BASE_URL` | Routing provider config (default public OSRM). |
+| `GEOCODING_PROVIDER`, `NOMINATIM_BASE_URL`, `NOMINATIM_USER_AGENT` | Explicit global Nominatim config & required User-Agent. |
+| `ORS_API_KEY` | Optional server-side key (unused by default; never exposed to frontend). |
+| `UPSTREAM_TIMEOUT_SECONDS`, `UPSTREAM_MIN_INTERVAL_SECONDS` | External API timeout (`8.0s`) and throttle interval (`1.1s`). |
+| `CACHE_TTL_SECONDS`, `CACHE_MAX_ENTRIES` | Stateless bounded in-memory TTL cache settings (`86400s`, `2000`). |
+| `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_MAX_CLIENTS` | Sliding-window LRU rate limiter (`120/min`, `2000` clients). |
+| `TRUST_PROXY_HEADERS` | Set `true` only behind Render's reverse proxy; `false` locally. |
+| `MAX_REQUEST_BODY_BYTES` | Request payload cap (`131072` bytes / `128 KB`). |
+| `RTT_LOGO_PATH` | Optional absolute override path to `Centered Rithish Tours Logo.png` for standalone backend PDF deployments. |
+
+---
+
+## 8. API Endpoints Summary
+Full schemas & validation rules: [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Health status, version, providers, `server_pdf_available`, cache stats |
+| `GET` | `/api/vehicles/defaults` | 8 starter vehicles (`day_rent_fuel` 1D / `km_wise` MD) |
+| `GET` | `/api/routing/geocode` | Local 102-entry autocomplete or explicit global Nominatim search |
+| `POST` | `/api/routing/leg` | Single road-distance leg via OSRM (+ optional alternatives) |
+| `POST` | `/api/routing/multi` | Multi-stop road distance (`2..30` stops, `<= 60` manual overrides) |
+| `POST` | `/api/routing/optimize` | Suggests 2-opt stop order via OSRM table (non-destructive) |
+| `POST` | `/api/calculator/oneday` | Exact `Decimal` calculation (`km_wise`, `day_rent_fuel`, + 7 legacy) |
+| `POST` | `/api/calculator/compare` | Side-by-side comparison across all 9 supported methods |
+| `POST` | `/api/calculator/multiday` | Per-day mixed calculation (`1..90` days), per-day + package expenses |
+| `POST` | `/api/exports/pdf` | A4 ReportLab PDF quotation (logo, day cards, expense summary, Grand Total) |
+| `POST` | `/api/exports/whatsapp` | Unified WhatsApp quotation text with 2-decimal KM & day summaries |
+
+---
+
+## 9. Logo Asset, PDF & Printing Troubleshooting
+- **Exact logo file path:** `frontend/public/Centered Rithish Tours Logo.png` *(no space before `.png` on disk)*.
+- **Frontend URL:** `/Centered%20Rithish%20Tours%20Logo.png`.
+- **Full guide:** [`docs/PDF_GENERATION.md`](docs/PDF_GENERATION.md).
+- **Quick troubleshooting:**
+  - *`Rs. ` instead of `₹` inside downloaded PDF:* Intentional; built-in Helvetica lacks the `₹` glyph. Browser print & WhatsApp keep `₹`.
+  - *Blank PDF logo on standalone backend:* Set `RTT_LOGO_PATH` to the PNG file path.
+  - *Browser print URL/date margins:* Uncheck **Headers and footers** in the Print dialog and enable **Background graphics**.
+  - *Client PDF fallback message:* Shown when Render Free is cold-starting/offline or `reportlab` is absent (`501`); downloads seamlessly via lazy `jsPDF`.
+
+---
+
+## 10. Testing & Verification
+Full report & Test 1–12 matrix: [`docs/TESTING.md`](docs/TESTING.md).
+
 ```powershell
 .\scripts\verify-all.ps1
 ```
-Runs backend `pytest` (**31 tests**), frontend `npm test` (**20 tests**), `oxlint` (**0 errors/warnings**), Vite production build (**`63.26 kB` initial app chunk**), Python ↔ JS catalog parity (**102 === 102**), and dist check.
 
-## 13. GitHub Setup (Private Repository)
-Existing remote is named **`tarrifcalculate`** (`https://github.com/rithusanju2021-gif/tarrifcalculate.git`). Ensure repository visibility is set to **Private** in GitHub Settings.
-```powershell
-$git = "C:\Program Files\Git\bin\git.exe"
-& $git status
-& $git add -A
-# Verify zero real .env / venv / node_modules / dist files are staged:
-& $git diff --cached --name-only | Select-String -Pattern "(\.env$|\.env\.local|node_modules|venv|__pycache__|dist/|\.pytest_cache)"
-& $git commit -m "Upgrade RTTTarrif v3.2 for Vercel + Render deployment"
-& $git push tarrifcalculate main
-```
+Latest verified results:
+- **Backend `pytest`:** `35 passed, 2 warnings` (`4.04s`; pre-existing FastAPI/Starlette deprecation warnings)
+- **Frontend `npm test`:** `27 passed, 0 failed` (`266.37ms`)
+- **Frontend `oxlint`:** `0 warnings, 0 errors` (`48` files)
+- **Frontend `vite build`:** Passed (`1.05s`)
+- **Catalog parity:** `102 === 102` Python ↔ JS entries
+- **PDF & Chrome UI verification:** ReportLab 1-page One-Day PDF (`1` page), ReportLab 10-day mixed PDF (`3` balanced pages), Chrome `@media print` 4-day PDF (`1` page, zero blank trailing Page 2), and headless Chrome overflow checks (`320/320`, `375/375`, `768/761`, `1366/1359` — zero console/page errors).
 
-## 14. Vercel Deployment (Frontend)
-Full walkthrough: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
-1. Import the private GitHub repo in [Vercel Dashboard](https://vercel.com/new).
-2. Set **Root Directory:** `frontend` | **Framework:** `Vite` | **Build Command:** `npm run build` | **Output Directory:** `dist`.
-3. Add **`VITE_API_BASE_URL`** = `https://your-backend.onrender.com` for both **Production** and **Preview**.
-4. Deploy and copy your Vercel URL (e.g. `https://rtt-tariff.vercel.app`).
+---
 
-## 15. Render Deployment (Backend)
-1. In [Render Dashboard](https://dashboard.render.com/) choose **New + → Blueprint** (reads root `render.yaml`) **or** **Web Service** with:
-   - **Root Directory:** `backend`
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-   - **Health Check Path:** `/api/health`
-2. Set `APP_ENV=production`, `TRUST_PROXY_HEADERS=true`, `CORS_ALLOWED_ORIGINS`, and optional scoped `CORS_ALLOWED_ORIGIN_REGEX`.
-3. Verify `https://your-backend.onrender.com/api/health` returns `"status": "online"`.
+## 11. Deployment (Vercel + Render + Private GitHub)
+Full step-by-step guide: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
-## 16. CORS Setup
-- Never use `*` or `.*` in production (rejected at startup).
-- Set `CORS_ALLOWED_ORIGINS` to your exact Vercel production domain (no trailing slash).
-- Optionally set `CORS_ALLOWED_ORIGIN_REGEX` to a strictly scoped pattern for your project's Preview deployments only: `^https://your-project(-[a-z0-9-]+)?\.vercel\.app$`.
+- **Vercel (Frontend):** Root Directory `frontend`, Framework `Vite`, Build `npm run build`, Output `dist`, Env `VITE_API_BASE_URL=https://your-backend.onrender.com` (Production & Preview).
+- **Render (Backend):** Root Directory `backend`, Build `pip install -r requirements.txt`, Start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, Health Check `/api/health`, `APP_ENV=production`, `TRUST_PROXY_HEADERS=true`, exact `CORS_ALLOWED_ORIGINS` (no trailing slash), optional scoped `CORS_ALLOWED_ORIGIN_REGEX`.
 
-## 17. Troubleshooting
-- **First load shows `Waking Up`:** Normal on Render Free (~30–60s cold start). Frontend auto-retries up to 2 times and keeps local calculations & direct OSRM fallback usable immediately.
-- **CORS blocked:** Double-check no trailing slash in `CORS_ALLOWED_ORIGINS` and exact Preview URL matching `CORS_ALLOWED_ORIGIN_REGEX`.
-- **OSRM `UNAVAILABLE`:** Public OSRM rate-limited or timed out — enter verified manual KM (never replaced with straight-line distance).
+---
 
-## 18. Security
-Full details: [`docs/SECURITY.md`](docs/SECURITY.md). Includes strict CORS & regex validation, proxy-safe LRU rate limiting, `128 KB` body limit, `96 KB` `details` cap, XML-escaped PDFs, security headers (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS in production), disabled `/docs` in production, and zero frontend secrets.
-
-## 19. Free-Tier Limitations
-- **Render Free:** Sleeps after ~15 min idle (~30–60s cold start); ephemeral in-memory cache/rate limiter reset on restart; shared egress IP with public OSRM/Nominatim limits.
-- **Vercel Hobby (Free):** Personal/non-commercial plan terms apply; check Vercel billing rules before high-traffic commercial use.
-- **Public OSRM / Nominatim:** Best-effort free usage policies (throttled ≥1.1s, no SLA).
-
-## 20. Future Improvements
-- Add Playwright E2E + responsive visual regression tests (320px–1920px).
-- Expose `alternatives=true` routes in the One-Day UI and stop optimization inside Multi-Day editor.
-- Embed Noto Sans / DejaVu subset font in ReportLab for native `₹` and Tamil script rendering.
-- Run `pip-audit` and `scripts/verify-all.ps1` inside GitHub Actions CI.
+## 12. Known Limitations
+- **Render Free:** Sleeps after ~15 min idle (~30–60s cold start); in-memory cache and rate limiter reset on restart.
+- **Public OSRM / Nominatim:** Free best-effort usage policies (throttled ≥1.1s, no SLA); enter manual leg KM or Total Distance Override if unavailable.
+- **Logo filename nuance:** Actual file on disk is `Centered Rithish Tours Logo.png` (no space before `.png`).
+- **Helvetica glyph limitation:** Downloaded PDFs render ASCII `Rs. ` rather than `₹`; browser print and WhatsApp render `₹`.
+- **Browser-local persistence:** Fleet tariffs & letterhead live in `localStorage`; active drafts & session history live in `sessionStorage` and clear on tab close.
+- **Unverified externally in this environment:** Live Render backend URL was not tested (`frontend/.env.local` targets `http://127.0.0.1:8000/api`), `pip-audit` is not installed in `backend/venv`, and visual PDF inspection used ReportLab PDFs and Chrome `@media print` rather than rendered `jsPDF` pages.
+- **Version string:** Package metadata (`APP_VERSION` / `package.json`) remains `3.2.0` to preserve existing deployment configs and health-check test expectations.

@@ -1,8 +1,12 @@
-"""Strict Pydantic v2 request/response schemas (v3.1).
+"""Strict Pydantic v2 request/response schemas.
 
-Upgrades:
-  - AUD-006: Typed stops list in MultiDayEntryRequest & bounded serialized size on ExportQuotationRequest.details.
-  - Rejects excessive manual_overrides entries explicitly instead of silently truncating.
+Key validation rules:
+  - Two primary tariff methods (`km_wise`, `day_rent_fuel`) plus 7 legacy modes.
+  - Mutually exclusive `driver_bata_mode` (`daily` | `total`) + `manual_driver_bata_total`.
+  - Expense fields (`toll`, `parking`, `permit`, `additional`, `other`, `other_label`)
+    supported on both One-Day trips, per-day Multi-Day entries, and package-level totals.
+  - Typed `stops` list on `MultiDayEntryRequest`, bounded `manual_overrides` (<= 60),
+    and bounded serialized `details` payload on `ExportQuotationRequest` (<= 96 KB).
 """
 
 from __future__ import annotations
@@ -14,6 +18,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TariffMethod = Literal[
+    "km_wise",
+    "day_rent_fuel",
     "day_rent",
     "per_km",
     "per_km_flat",
@@ -22,6 +28,7 @@ TariffMethod = Literal[
     "legacy_fuel",
     "custom",
 ]
+DriverBataMode = Literal["daily", "total"]
 TripType = Literal["one_way", "round_trip", "multi_day"]
 LegacySubMethod = Literal["auto", "method_1", "method_2", 1, 2, "1", "2"] | None
 
@@ -50,10 +57,11 @@ class AdditionalCharges(BaseModel):
     toll: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
     parking: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
     permit: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    additional: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
     other: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
-    other_label: str = Field(default="Other Charges", max_length=80)
+    other_label: str = Field(default="Other Expenses", max_length=80)
 
-    @field_validator("toll", "parking", "permit", "other")
+    @field_validator("toll", "parking", "permit", "additional", "other")
     @classmethod
     def check_finite(cls, v: float, info) -> float:
         return _ensure_finite(v, info.field_name, 0.0)
@@ -61,7 +69,7 @@ class AdditionalCharges(BaseModel):
     @field_validator("other_label")
     @classmethod
     def clean_label(cls, v: str) -> str:
-        return _sanitize_text(v, 80) or "Other Charges"
+        return _sanitize_text(v, 80) or "Other Expenses"
 
 
 class RouteStop(BaseModel):
@@ -110,6 +118,8 @@ class TariffConfig(BaseModel):
     min_km_per_day: float = Field(default=250.0, ge=0.0, le=50_000.0)
     fuel_cost_per_km: float = Field(default=0.0, ge=0.0, le=100_000.0)
     driver_bata: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    driver_bata_mode: DriverBataMode = "daily"
+    manual_driver_bata_total: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
     night_charge: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
     discount: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
     custom_base_fee: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
@@ -125,6 +135,7 @@ class TariffConfig(BaseModel):
         "min_km_per_day",
         "fuel_cost_per_km",
         "driver_bata",
+        "manual_driver_bata_total",
         "night_charge",
         "discount",
         "custom_base_fee",
@@ -158,6 +169,7 @@ class MultiDayEntryRequest(TariffConfig):
     actual_km: float = Field(default=0.0, ge=0.0, le=100_000.0)
     local_sightseeing_km: float = Field(default=0.0, ge=0.0, le=50_000.0)
     stops: list[RouteStop] = Field(default_factory=list, max_length=40)
+    additional_charges: AdditionalCharges = Field(default_factory=AdditionalCharges)
 
     @field_validator("actual_km", "local_sightseeing_km")
     @classmethod

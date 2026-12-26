@@ -1,4 +1,4 @@
-"""Tariff calculation REST endpoints (v3.3 — Methods A–H + Compare)."""
+"""Tariff calculation REST endpoints (KM-Wise & Day-Rent primary + legacy compatibility)."""
 
 from fastapi import APIRouter
 
@@ -31,6 +31,8 @@ async def calculate_oneday(payload: OneDayCalculationRequest) -> dict:
         min_km_per_day=payload.min_km_per_day,
         fuel_cost_per_km=payload.fuel_cost_per_km,
         driver_bata=payload.driver_bata,
+        driver_bata_mode=payload.driver_bata_mode,
+        manual_driver_bata_total=payload.manual_driver_bata_total,
         night_charge=payload.night_charge,
         discount=payload.discount,
         custom_base_fee=payload.custom_base_fee,
@@ -58,6 +60,8 @@ async def compare_oneday_methods(payload: OneDayCalculationRequest) -> dict:
         min_km_per_day=payload.min_km_per_day,
         fuel_cost_per_km=payload.fuel_cost_per_km,
         driver_bata=payload.driver_bata,
+        driver_bata_mode=payload.driver_bata_mode,
+        manual_driver_bata_total=payload.manual_driver_bata_total,
         night_charge=payload.night_charge,
         discount=payload.discount,
         custom_base_fee=payload.custom_base_fee,

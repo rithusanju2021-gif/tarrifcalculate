@@ -187,7 +187,7 @@ def test_pdf_multiday_pagination_long_names_and_indian_whatsapp():
     assert "1,36,500.00" in wa_res.json()["text"]
 
 
-def test_compare_endpoint_returns_all_seven_methods():
+def test_compare_endpoint_returns_all_nine_methods():
     client = TestClient(create_app())
     res = client.post(
         "/api/calculator/compare",
@@ -205,6 +205,6 @@ def test_compare_endpoint_returns_all_seven_methods():
     )
     assert res.status_code == 200
     methods = res.json()["methods"]
-    assert len(methods) == 7
+    assert len(methods) == 9
     day_rent_row = next(m for m in methods if m["tariff_method"] == "day_rent")
     assert day_rent_row["final_amount_paise"] == 340000

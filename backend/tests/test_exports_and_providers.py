@@ -15,88 +15,65 @@ from app.core.tariff_engine import calculate_multiday_tour, calculate_trip_tarif
 from app.services.quotation_service import format_whatsapp_quotation
 
 
-def test_whatsapp_oneday_shows_only_total_coverage_km():
+def test_whatsapp_oneday_two_methods_and_complete_breakdown():
     calc = calculate_trip_tariff(
-        actual_km=344.96,
-        local_sightseeing_km=40,
-        trip_days=1,
-        tariff_method="day_rent",
-        day_rent=4500,
-        included_km=300,
-        extra_km_rate=22,
-        driver_bata=600,
+        actual_km=280.5,
+        trip_days=2,
+        tariff_method="day_rent_fuel",
+        day_rent=3000,
+        fuel_cost_per_km=12.5,
+        driver_bata=999,
+        driver_bata_mode="total",
+        manual_driver_bata_total=800,
+        additional_charges={"toll": 300, "parking": 120, "additional": 200, "other": 80, "other_label": "Hill Entry"},
     )
     text = format_whatsapp_quotation({
-        "title": "Madurai Tour",
+        "title": "Madurai Two-Day Day-Rent",
         "vehicle_name": "Innova Crysta",
         "is_multiday": False,
         "total_km": calc["total_coverage_km"],
         "total_cost": calc["final_amount"],
-        "details": {
-            "legs": [
-                {"from": "Madurai", "to": "Rameswaram", "distance_km": 172.46, "duration_min": 180, "source": "LIVE"},
-                {"from": "Rameswaram", "to": "Madurai", "distance_km": 172.50, "duration_min": 210, "source": "MANUAL"},
-            ],
-            "calculation": calc,
-        },
+        "details": {"calculation": calc},
     })
-    assert "*Total Coverage KM:* 384.96 km" in text
-    assert "84.96 km" in text
-    assert "6,969.12" in text
-    assert "172.46" not in text
-    assert "344.96" not in text
-    assert "40.00 km" not in text
-    assert "Route Breakdown" not in text
-    assert "_Formula:" not in text
-    assert "LIVE" not in text
+    assert "*Total Distance:* 280.50 km" in text
+    assert "Tariff Breakdown (Day-Rent)" in text
+    assert "Vehicle Rent: ₹6,000.00" in text
+    assert "Fuel Charges: ₹3,506.25" in text
+    assert "Driver Batta: ₹800.00" in text
+    assert "Toll: ₹300.00" in text
+    assert "Parking: ₹120.00" in text
+    assert "Additional Charges: ₹200.00" in text
+    assert "Hill Entry: ₹80.00" in text
+    assert "GRAND TOTAL: ₹11,006.25" in text
 
 
-def test_whatsapp_multiday_includes_min_day_adjustment_and_hides_internal_details():
+def test_whatsapp_multiday_includes_day_wise_and_combined_expenses():
     tour = calculate_multiday_tour(
-        days_data=[{
-            "day_number": 1,
-            "title": "Day 1",
-            "actual_km": 180,
-            "local_sightseeing_km": 20,
-            "tariff_method": "day_rent",
-            "day_rent": 3000,
-            "included_km": 250,
-            "extra_km_rate": 16,
-            "driver_bata": 500,
-            "stops": [{"name": "Madurai"}, {"name": "Rameswaram"}],
-        }],
+        days_data=[
+            {"day_number": 1, "title": "Day 1", "actual_km": 200, "tariff_method": "km_wise", "km_rate": 18, "driver_bata": 400, "additional_charges": {"toll": 150}},
+            {"day_number": 2, "title": "Day 2", "actual_km": 250, "tariff_method": "day_rent_fuel", "day_rent": 3000, "fuel_cost_per_km": 12, "driver_bata": 500, "additional_charges": {"parking": 100}},
+        ],
         min_billing_days=2,
-        package_additional_charges={"toll": 500, "permit": 250},
+        package_additional_charges={"additional": 250},
     )
-    assert tour["total_coverage_km"] == 200.0
     text = format_whatsapp_quotation({
-        "title": "Short Ertiga Tour",
+        "title": "Mixed 2-Day Tour",
         "vehicle_name": "Maruti Ertiga",
         "is_multiday": True,
         "total_km": tour["total_coverage_km"],
         "total_cost": tour["final_amount"],
         "details": {
             "days": tour["days"],
-            "summary": {
-                "days_count": tour["days_count"],
-                "chargeable_days": tour["chargeable_days"],
-                "total_coverage_km": tour["total_coverage_km"],
-                "base_rental": tour["base_rental"],
-                "extra_km_charge": tour["extra_km_charge"],
-                "fuel_charge": tour["fuel_charge"],
-                "driver_bata_total": tour["driver_bata_total"],
-                "min_day_adjustment": tour["min_day_adjustment"],
-                "additional_charges_total": tour["additional_charges_total"],
-            },
+            "summary": tour,
         },
     })
-    assert "*Total Coverage KM:* 200.00 km" in text
-    assert "Min Billing Day Adjustment: ₹3,500.00" in text
-    assert "Other Applicable Charges: ₹750.00" in text
-    assert "GRAND TOTAL: ₹7,750.00" in text
-    assert "Madurai -> Rameswaram" not in text
-    assert "180.00" not in text
-    assert "20.00 km" not in text
+    assert "*Total Distance:* 450.00 km" in text
+    assert "Day 1 (KM-Wise, 200.00 km): ₹4,150.00" in text
+    assert "Day 2 (Day-Rent, 250.00 km): ₹6,600.00" in text
+    assert "Toll: ₹150.00" in text
+    assert "Parking: ₹100.00" in text
+    assert "Additional Charges: ₹250.00" in text
+    assert "GRAND TOTAL: ₹11,000.00" in text
 
 
 def test_osrm_retries_once_on_timeout_then_succeeds():
@@ -192,21 +169,70 @@ def test_pdf_embeds_official_logo_on_oneday_and_multiday():
         "is_multiday": False,
         "total_km": 265.75,
         "total_cost": 5100.0,
-        "details": {"calculation": {"method_label": "Day-Rent Method", "chargeable_days": 1, "total_distance_km": 265.75, "base_rental": 4500, "driver_bata_total": 600}},
+        "details": {
+            "stops": [{"name": "Madurai"}, {"name": "Rameswaram"}, {"name": "Madurai"}],
+            "calculation": {
+                "tariff_method": "day_rent_fuel",
+                "chargeable_days": 1,
+                "total_distance_km": 265.75,
+                "day_rent_per_day": 4500,
+                "base_rental": 4500,
+                "fuel_cost_per_km": 0,
+                "fuel_charge": 0,
+                "driver_bata_total": 600,
+            },
+        },
     })
     assert od_pdf.startswith(b"%PDF-")
     assert b"/Image" in od_pdf
 
+    # Short 1-page PDF check (TEST 10)
+    assert od_pdf.count(b"/Type /Page") == 2 or od_pdf.count(b"/Type /Page\n") == 1
+
+    # Long multi-page 10-day mixed PDF check (TEST 11)
+    days_10 = [
+        {
+            "day_number": i,
+            "title": f"Day {i} South India Tour Segment",
+            "overnight_halt": "Kanyakumari" if i % 2 == 0 else "Rameswaram",
+            "stops": [{"name": "Madurai"}, {"name": "Rameswaram"}, {"name": "Dhanushkodi"}],
+            "tariff_method": "km_wise" if i % 2 == 1 else "day_rent_fuel",
+            "total_distance_km": 250.0,
+            "km_rate": 18.0,
+            "day_rent_per_day": 3000.0,
+            "fuel_cost_per_km": 12.0,
+            "base_rental": 4500.0 if i % 2 == 1 else 3000.0,
+            "fuel_charge": 0.0 if i % 2 == 1 else 3000.0,
+            "driver_bata_mode": "daily",
+            "driver_bata_total": 500.0,
+            "additional_charges": {"toll": 150.0, "parking": 50.0, "additional": 100.0, "other": 25.0, "other_label": "Entry Fee"},
+            "final_amount": 5325.0 if i % 2 == 1 else 6825.0,
+        }
+        for i in range(1, 11)
+    ]
     md_pdf = generate_quotation_pdf({
-        "title": "Logo Multi-Day Check",
+        "title": "Logo Multi-Day 10-Day Mixed Check",
         "vehicle_name": "Force Urbania",
         "is_multiday": True,
-        "total_km": 1200.0,
-        "total_cost": 45000.0,
-        "customer": {"notes": "Long multi-page notes. " * 220},
-        "details": {"summary": {"days_count": 4, "chargeable_days": 4, "total_coverage_km": 1200.0, "base_rental": 36000, "driver_bata_total": 3600, "additional_charges_total": 5400}},
+        "total_km": 2500.0,
+        "total_cost": 60750.0,
+        "details": {
+            "days": days_10,
+            "summary": {
+                "days_count": 10,
+                "chargeable_days": 10,
+                "total_coverage_km": 2500.0,
+                "base_rental": 37500,
+                "fuel_charge": 15000,
+                "driver_bata_total": 5000,
+                "toll_total": 1500,
+                "parking_total": 500,
+                "additional_fee_total": 1000,
+                "other_total": 250,
+            },
+        },
     })
     assert md_pdf.startswith(b"%PDF-")
     assert b"/Image" in md_pdf
-    # Confirm multi-page PDF generated (>= 2 /Type /Page objects)
-    assert md_pdf.count(b"/Type /Page") >= 2
+    # Confirm multi-page PDF generated (>= 2 pages)
+    assert md_pdf.count(b"/Type /Page") >= 3  # includes /Type /Pages + >=2 /Type /Page

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import apiClient, { directOsrmRoadDistance } from '../services/apiClient';
-import { calculateTripTariff } from './pricingEngine';
+import { calculateTripTariff, normalizeToTwoMethods } from './pricingEngine';
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../services/storageService';
 import {
   makeLegKey,
@@ -51,8 +51,9 @@ const EMPTY_CHARGES = {
   toll: 0,
   parking: 0,
   permit: 0,
+  additional: 0,
   other: 0,
-  other_label: 'Other Charges',
+  other_label: 'Other Expenses',
 };
 
 function loadSession() {
@@ -118,8 +119,11 @@ export const useOneDayStore = create((set, get) => {
     distanceError: null,
     tariffOverrides: saved?.tariffOverrides || null,
     tariffMethodOverride: saved?.tariffMethodOverride || null,
+    tripDays: Math.max(1, parseInt(saved?.tripDays, 10) || 1),
+    driverBataMode: saved?.driverBataMode === 'total' ? 'total' : 'daily',
+    manualDriverBataTotal: Number(saved?.manualDriverBataTotal) || 0,
     legacySubMethod: saved?.legacySubMethod ?? null,
-    additionalCharges: saved?.additionalCharges || EMPTY_CHARGES,
+    additionalCharges: { ...EMPTY_CHARGES, ...(saved?.additionalCharges || {}) },
     nightCharge: saved?.nightCharge ?? 0,
     discount: saved?.discount ?? 0,
     customer: saved?.customer || EMPTY_CUSTOMER,
@@ -144,6 +148,9 @@ export const useOneDayStore = create((set, get) => {
           hasRoutingError: s.hasRoutingError,
           tariffOverrides: s.tariffOverrides,
           tariffMethodOverride: s.tariffMethodOverride,
+          tripDays: s.tripDays,
+          driverBataMode: s.driverBataMode,
+          manualDriverBataTotal: s.manualDriverBataTotal,
           legacySubMethod: s.legacySubMethod,
           additionalCharges: s.additionalCharges,
           nightCharge: s.nightCharge,
@@ -227,7 +234,24 @@ export const useOneDayStore = create((set, get) => {
     },
 
     setTariffMethodOverride: (method) => {
-      set({ tariffMethodOverride: method });
+      set({ tariffMethodOverride: normalizeToTwoMethods(method) });
+      get().persistState();
+    },
+
+    setTripDays: (val) => {
+      const n = Math.max(1, parseInt(val, 10) || 1);
+      set({ tripDays: n });
+      get().persistState();
+    },
+
+    setDriverBataMode: (mode) => {
+      set({ driverBataMode: mode === 'total' ? 'total' : 'daily' });
+      get().persistState();
+    },
+
+    setManualDriverBataTotal: (val) => {
+      const n = val === '' || val === null ? 0 : parseFloat(val);
+      set({ manualDriverBataTotal: Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0 });
       get().persistState();
     },
 
@@ -237,7 +261,14 @@ export const useOneDayStore = create((set, get) => {
     },
 
     resetTariffOverrides: () => {
-      set({ tariffOverrides: null, tariffMethodOverride: null, legacySubMethod: null });
+      set({
+        tariffOverrides: null,
+        tariffMethodOverride: null,
+        tripDays: 1,
+        driverBataMode: 'daily',
+        manualDriverBataTotal: 0,
+        legacySubMethod: null,
+      });
       get().persistState();
     },
 
@@ -540,6 +571,9 @@ export const useOneDayStore = create((set, get) => {
         distanceError: null,
         tariffOverrides: null,
         tariffMethodOverride: null,
+        tripDays: 1,
+        driverBataMode: 'daily',
+        manualDriverBataTotal: 0,
         legacySubMethod: null,
         additionalCharges: EMPTY_CHARGES,
         nightCharge: 0,
@@ -564,8 +598,11 @@ export const useOneDayStore = create((set, get) => {
         hasRoutingError: Boolean(snapshot.hasRoutingError),
         tariffOverrides: snapshot.tariffOverrides || null,
         tariffMethodOverride: snapshot.tariffMethodOverride || null,
+        tripDays: Math.max(1, parseInt(snapshot.tripDays, 10) || 1),
+        driverBataMode: snapshot.driverBataMode === 'total' ? 'total' : 'daily',
+        manualDriverBataTotal: Number(snapshot.manualDriverBataTotal) || 0,
         legacySubMethod: snapshot.legacySubMethod ?? null,
-        additionalCharges: snapshot.additionalCharges || EMPTY_CHARGES,
+        additionalCharges: { ...EMPTY_CHARGES, ...(snapshot.additionalCharges || {}) },
         nightCharge: snapshot.nightCharge ?? 0,
         discount: snapshot.discount ?? 0,
         customer: snapshot.customer || EMPTY_CUSTOMER,
@@ -780,6 +817,9 @@ export const useOneDayStore = create((set, get) => {
         includeReturn,
         tariffOverrides,
         tariffMethodOverride,
+        tripDays,
+        driverBataMode,
+        manualDriverBataTotal,
         legacySubMethod,
         additionalCharges,
         nightCharge,
@@ -791,9 +831,13 @@ export const useOneDayStore = create((set, get) => {
       const routeKm = hasTotalOverride ? Number(manualTotalKmOverride) : Number(totalKm) || 0;
       const finalKm = Math.round((routeKm + sightseeingKm) * 100) / 100;
       const base = vehicleTariff || {};
+      const resolvedMethod = normalizeToTwoMethods(
+        tariffMethodOverride || tariffOverrides?.tariff_method || base.one_day_tariff_method || 'day_rent_fuel'
+      );
       const merged = {
-        tariff_method: tariffMethodOverride || tariffOverrides?.tariff_method || base.one_day_tariff_method || 'day_rent',
+        tariff_method: resolvedMethod,
         trip_type: includeReturn ? 'round_trip' : 'one_way',
+        trip_days: Math.max(1, parseInt(tripDays, 10) || 1),
         day_rent: tariffOverrides?.day_rent ?? base.day_rent ?? 0,
         included_km: tariffOverrides?.included_km ?? base.included_km ?? 250,
         extra_km_rate: tariffOverrides?.extra_km_rate ?? base.extra_km_rate ?? base.km_rate ?? 0,
@@ -803,6 +847,8 @@ export const useOneDayStore = create((set, get) => {
         min_km_per_day: tariffOverrides?.min_km_per_day ?? base.min_km_per_day ?? base.included_km ?? 250,
         fuel_cost_per_km: tariffOverrides?.fuel_cost_per_km ?? base.fuel_cost_per_km ?? 0,
         driver_bata: tariffOverrides?.driver_bata ?? base.driver_bata ?? 0,
+        driver_bata_mode: driverBataMode === 'total' ? 'total' : 'daily',
+        manual_driver_bata_total: Number(manualDriverBataTotal) || 0,
         night_charge: tariffOverrides?.night_charge ?? nightCharge ?? base.night_charge ?? 0,
         discount: tariffOverrides?.discount ?? discount ?? base.discount ?? 0,
         custom_base_fee: tariffOverrides?.custom_base_fee ?? base.custom_base_fee ?? 0,
@@ -818,9 +864,8 @@ export const useOneDayStore = create((set, get) => {
         result: calculateTripTariff({
           actual_km: routeKm,
           local_sightseeing_km: sightseeingKm,
-          trip_days: 1,
           ...merged,
-          additional_charges: additionalCharges,
+          additional_charges: { ...EMPTY_CHARGES, ...(additionalCharges || {}) },
           vehicle_name: vehicleName,
         }),
       };

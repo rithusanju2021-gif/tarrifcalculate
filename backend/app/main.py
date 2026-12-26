@@ -41,7 +41,8 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         description=(
             "Stateless REST API for Rithish Tours & Travels vehicle distance routing, "
-            "tariff calculation (Day-Rent, Per-KM & Legacy RTT modes), and quotation exports."
+            "tariff calculation (KM-Wise & Day-Rent with Fuel/KM primary modes plus legacy "
+            "backward-compatible modes), and PDF/WhatsApp quotation exports."
         ),
         debug=settings.debug,
         docs_url=None if is_prod else "/docs",

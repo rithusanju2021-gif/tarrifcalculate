@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import apiClient, { directOsrmRoadDistance } from '../services/apiClient';
-import { calculateMultiDayTour } from './pricingEngine';
+import { calculateMultiDayTour, normalizeToTwoMethods } from './pricingEngine';
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../services/storageService';
 import { hasValidCoordinates } from '../utils/validators';
 import {
@@ -41,6 +41,9 @@ const INITIAL_DAYS = [
     routeSource: '',
     tariffOverrides: null,
     tariffMethodOverride: null,
+    driverBataMode: 'daily',
+    manualDriverBataTotal: 0,
+    additionalCharges: { ...EMPTY_CHARGES },
     legacySubMethod: null,
   },
   {
@@ -65,6 +68,9 @@ const INITIAL_DAYS = [
     routeSource: '',
     tariffOverrides: null,
     tariffMethodOverride: null,
+    driverBataMode: 'daily',
+    manualDriverBataTotal: 0,
+    additionalCharges: { ...EMPTY_CHARGES },
     legacySubMethod: null,
   },
   {
@@ -89,6 +95,9 @@ const INITIAL_DAYS = [
     routeSource: '',
     tariffOverrides: null,
     tariffMethodOverride: null,
+    driverBataMode: 'daily',
+    manualDriverBataTotal: 0,
+    additionalCharges: { ...EMPTY_CHARGES },
     legacySubMethod: null,
   },
 ];
@@ -109,8 +118,9 @@ const EMPTY_CHARGES = {
   toll: 0,
   parking: 0,
   permit: 0,
+  additional: 0,
   other: 0,
-  other_label: 'Other Charges',
+  other_label: 'Other Expenses',
 };
 
 function loadSession() {
@@ -145,7 +155,7 @@ export const useMultiDayStore = create((set, get) => {
     calculatingDayIds: {},
     recalculatingLegKey: null,
     minBillingDaysOverride: saved?.minBillingDaysOverride ?? null,
-    packageAdditionalCharges: saved?.packageAdditionalCharges || EMPTY_CHARGES,
+    packageAdditionalCharges: { ...EMPTY_CHARGES, ...(saved?.packageAdditionalCharges || {}) },
     packageNightCharge: saved?.packageNightCharge ?? 0,
     packageDiscount: saved?.packageDiscount ?? 0,
     packageTotalKmOverride: saved?.packageTotalKmOverride ?? null,
@@ -646,9 +656,70 @@ export const useMultiDayStore = create((set, get) => {
     },
 
     setDayTariffMethod: (dayIndex, method) => {
+      const normalized = normalizeToTwoMethods(method);
       const updated = get().days.map((d, i) =>
-        i === dayIndex ? { ...d, tariffMethodOverride: method } : d
+        i === dayIndex ? { ...d, tariffMethodOverride: normalized } : d
       );
+      set({ days: updated });
+      get().persistState();
+    },
+
+    setDayDriverBataMode: (dayIndex, mode) => {
+      const normalized = mode === 'total' ? 'total' : 'daily';
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, driverBataMode: normalized } : d
+      );
+      set({ days: updated });
+      get().persistState();
+    },
+
+    setDayManualBataTotal: (dayIndex, val) => {
+      const n = val === '' || val === null ? 0 : parseFloat(val);
+      const clean = Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, manualDriverBataTotal: clean } : d
+      );
+      set({ days: updated });
+      get().persistState();
+    },
+
+    setDayAdditionalCharges: (dayIndex, updates) => {
+      const updated = get().days.map((d, i) =>
+        i === dayIndex
+          ? { ...d, additionalCharges: { ...EMPTY_CHARGES, ...(d.additionalCharges || {}), ...updates } }
+          : d
+      );
+      set({ days: updated });
+      get().persistState();
+    },
+
+    applyPricingToAllDays: (sourceDayIndex, baseVehicleTariff = null) => {
+      const { days } = get();
+      const src = days[sourceDayIndex];
+      if (!src) return;
+      const base = baseVehicleTariff || {};
+      const srcOv = src.tariffOverrides || {};
+      const method = normalizeToTwoMethods(
+        src.tariffMethodOverride || srcOv.tariff_method || base.multi_day_tariff_method || 'km_wise'
+      );
+      const sharedOverrides = {
+        day_rent: srcOv.day_rent ?? base.day_rent ?? 0,
+        km_rate: srcOv.km_rate ?? base.km_rate ?? base.extra_km_rate ?? 0,
+        extra_km_rate: srcOv.extra_km_rate ?? base.extra_km_rate ?? base.km_rate ?? 0,
+        fuel_cost_per_km: srcOv.fuel_cost_per_km ?? base.fuel_cost_per_km ?? 0,
+        driver_bata: srcOv.driver_bata ?? base.driver_bata ?? 0,
+        night_charge: srcOv.night_charge ?? 0,
+        discount: srcOv.discount ?? 0,
+      };
+      const sharedBataMode = src.driverBataMode === 'total' ? 'total' : 'daily';
+      const sharedManualBata = Number(src.manualDriverBataTotal) || 0;
+      const updated = days.map((d) => ({
+        ...d,
+        tariffMethodOverride: method,
+        tariffOverrides: { ...(d.tariffOverrides || {}), ...sharedOverrides },
+        driverBataMode: sharedBataMode,
+        manualDriverBataTotal: sharedManualBata,
+      }));
       set({ days: updated });
       get().persistState();
     },
@@ -663,7 +734,17 @@ export const useMultiDayStore = create((set, get) => {
 
     resetDayTariffOverrides: (dayIndex) => {
       const updated = get().days.map((d, i) =>
-        i === dayIndex ? { ...d, tariffOverrides: null, tariffMethodOverride: null, legacySubMethod: null } : d
+        i === dayIndex
+          ? {
+              ...d,
+              tariffOverrides: null,
+              tariffMethodOverride: null,
+              driverBataMode: 'daily',
+              manualDriverBataTotal: 0,
+              additionalCharges: { ...EMPTY_CHARGES },
+              legacySubMethod: null,
+            }
+          : d
       );
       set({ days: updated });
       get().persistState();
@@ -851,7 +932,9 @@ export const useMultiDayStore = create((set, get) => {
           actual_km: hasDayOverride ? Number(day.manualTotalKmOverride) : routeKm,
           local_sightseeing_km: sightseeingKm,
           is_day_km_overridden: hasDayOverride,
-          tariff_method: day.tariffMethodOverride || ov.tariff_method || base.multi_day_tariff_method || 'per_km',
+          tariff_method: normalizeToTwoMethods(
+            day.tariffMethodOverride || ov.tariff_method || base.multi_day_tariff_method || 'km_wise'
+          ),
           day_rent: ov.day_rent ?? base.day_rent ?? 0,
           included_km: ov.included_km ?? base.included_km ?? 250,
           extra_km_rate: ov.extra_km_rate ?? base.extra_km_rate ?? base.km_rate ?? 0,
@@ -859,6 +942,9 @@ export const useMultiDayStore = create((set, get) => {
           min_km_per_day: ov.min_km_per_day ?? base.min_km_per_day ?? base.included_km ?? 250,
           fuel_cost_per_km: ov.fuel_cost_per_km ?? base.fuel_cost_per_km ?? 0,
           driver_bata: ov.driver_bata ?? base.driver_bata ?? 0,
+          driver_bata_mode: day.driverBataMode === 'total' ? 'total' : 'daily',
+          manual_driver_bata_total: Number(day.manualDriverBataTotal) || 0,
+          additional_charges: { ...EMPTY_CHARGES, ...(day.additionalCharges || {}) },
           night_charge: ov.night_charge ?? 0,
           discount: ov.discount ?? 0,
           custom_base_fee: ov.custom_base_fee ?? base.custom_base_fee ?? 0,

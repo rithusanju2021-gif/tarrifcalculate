@@ -276,5 +276,6 @@ export function cloneDayWithFreshIds(src, stamp = Date.now()) {
       return { ...leg, leg_key: `${stopIdMap[a] || a}::${stopIdMap[b] || b}` };
     }),
     tariffOverrides: src.tariffOverrides ? { ...src.tariffOverrides } : null,
+    additionalCharges: src.additionalCharges ? { ...src.additionalCharges } : undefined,
   };
 }

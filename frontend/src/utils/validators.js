@@ -1,6 +1,8 @@
 /** Pure, testable validators & numeric parsers for vehicle CRUD, coordinates & JSON backups (v3.1). */
 
 const VALID_METHODS = new Set([
+  'km_wise',
+  'day_rent_fuel',
   'day_rent',
   'per_km',
   'per_km_flat',

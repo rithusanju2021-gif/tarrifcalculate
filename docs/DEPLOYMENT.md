@@ -70,4 +70,4 @@ $git = "C:\Program Files\Git\bin\git.exe"
 ## Free-Tier Notes
 - **Render Free:** Sleeps after ~15 min idle (30–60s cold start); ephemeral in-memory cache/rate limiter reset on restart; shared egress IP with public OSRM/Nominatim limits.
 - **Vercel Hobby:** Verify commercial usage terms if operating at commercial scale.
-- *(Optional archived alternative: `cloudflare/` configs remain in the repo if you ever evaluate Cloudflare Workers/Pages later.)*
+- **Standalone backend logo:** If deploying `backend/` without `frontend/public/` present, set `RTT_LOGO_PATH` to the logo file path so ReportLab embeds it on Page 1 & Pages 2+.

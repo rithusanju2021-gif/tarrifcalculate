@@ -173,18 +173,26 @@ export default function OneDayCalculator() {
     },
     company,
     details: {
+      stops: store.stops.map((s) => ({ name: s.name })),
+      includeReturn: Boolean(store.includeReturn),
       total_coverage_km: calc.total_distance_km,
       calculation: {
+        tariff_method: calc.tariff_method,
         method_label: calc.method_label,
         chargeable_days: calc.chargeable_days,
         min_billing_days: calc.min_billing_days,
         total_distance_km: calc.total_distance_km,
-        included_distance_km: calc.included_distance_km,
-        extra_distance_km: calc.extra_distance_km,
+        day_rent_per_day: calc.day_rent_per_day,
+        km_rate: calc.km_rate,
+        fuel_cost_per_km: calc.fuel_cost_per_km,
+        driver_bata_mode: calc.driver_bata_mode,
+        driver_bata_per_day: calc.driver_bata_per_day,
+        manual_driver_bata_total: calc.manual_driver_bata_total,
         base_rental: calc.base_rental,
         extra_km_charge: calc.extra_km_charge,
         fuel_charge: calc.fuel_charge,
         driver_bata_total: calc.driver_bata_total,
+        additional_charges: calc.additional_charges,
         additional_charges_total: calc.additional_charges_total,
         night_charge: calc.night_charge,
         discount_amount: calc.discount_amount,
@@ -252,6 +260,9 @@ export default function OneDayCalculator() {
         hasRoutingError: store.hasRoutingError,
         tariffOverrides: store.tariffOverrides,
         tariffMethodOverride: store.tariffMethodOverride,
+        tripDays: store.tripDays,
+        driverBataMode: store.driverBataMode,
+        manualDriverBataTotal: store.manualDriverBataTotal,
         legacySubMethod: store.legacySubMethod,
         additionalCharges: store.additionalCharges,
         nightCharge: store.nightCharge,
@@ -859,12 +870,16 @@ export default function OneDayCalculator() {
             config={tariffConfig}
             onChangeConfig={store.setTariffOverrides}
             onChangeMethod={store.setTariffMethodOverride}
-            onChangeLegacySubMethod={store.setLegacySubMethod}
+            onChangeTripDays={store.setTripDays}
+            onChangeDriverBataMode={store.setDriverBataMode}
+            onChangeManualBataTotal={store.setManualDriverBataTotal}
             onResetDefaults={store.resetTariffOverrides}
             vehicleName={selectedVehicle?.name}
             actualKm={finalKm}
             additionalCharges={store.additionalCharges}
             onChangeAdditionalCharges={store.setAdditionalCharges}
+            expensesTitle="Trip Expenses & Additional Charges (₹)"
+            showTripDays={true}
           />
 
           <div id="oneday-summary" className="card-highlight" style={{ scrollMarginTop: '76px' }}>
@@ -876,10 +891,11 @@ export default function OneDayCalculator() {
               <MethodBadge tariffMethod={calc.tariff_method} legacyAppliedMethod={calc.legacy_applied_method} isManualOverride={calc.is_manual_override} />
             </div>
 
-            <div className="print-only card-inset" style={{ marginBottom: '10px', fontSize: '0.84rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Trip Type</span><strong>One-Day Trip</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Total Coverage KM</span><strong className="tabular">{calc.total_distance_km.toFixed(2)} km</strong></div>
-            </div>
+            {routeSequenceList.length > 0 && (
+              <div className="print-only card-inset" style={{ marginBottom: '10px', fontSize: '0.82rem' }}>
+                <strong>Itinerary:</strong> {routeSequenceList.map((s) => s.name).join(' → ')}
+              </div>
+            )}
 
             {store.hasRoutingError && !isTotalOverridden && (
               <div className="alert-bar alert-warn no-print" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
@@ -900,31 +916,24 @@ export default function OneDayCalculator() {
               </div>
             )}
 
-            {/* Structured Calculation Breakdown (no internal leg split on print) */}
+            {/* Complete Expense Breakdown */}
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', marginBottom: '12px' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '2px' }}>
-                Calculation Breakdown
+                Expense &amp; Tariff Breakdown
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Method</span><strong>{calc.method_label}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total Coverage KM</span><strong className="tabular">{calc.total_distance_km.toFixed(2)} km</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Chargeable Days</span><strong className="tabular">{calc.chargeable_days}</strong></div>
-              {calc.included_distance_km > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Included / Min KM</span><strong className="tabular">{calc.included_distance_km.toFixed(2)} km</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Method</span><strong>{calc.tariff_method === 'km_wise' ? 'KM-Wise' : 'Day-Rent'}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total Distance</span><strong className="tabular">{calc.total_distance_km.toFixed(2)} km</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Number of Days</span><strong className="tabular">{calc.chargeable_days}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>{calc.tariff_method === 'km_wise' ? 'KM Charges' : 'Vehicle Rent'}</span><strong className="tabular">₹{formatINR(calc.base_rental)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charges</span><strong className="tabular">₹{formatINR(calc.fuel_charge)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Batta {calc.driver_bata_mode === 'total' ? '(Manual Total)' : '(Daily)'}</span><strong className="tabular">₹{formatINR(calc.driver_bata_total)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Toll</span><strong className="tabular">₹{formatINR(calc.additional_charges?.toll)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Parking</span><strong className="tabular">₹{formatINR(calc.additional_charges?.parking)}</strong></div>
+              {Number(calc.additional_charges?.permit) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>State Permit</span><strong className="tabular">₹{formatINR(calc.additional_charges?.permit)}</strong></div>
               )}
-              {calc.extra_distance_km > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM</span><strong className="tabular">{calc.extra_distance_km.toFixed(2)} km</strong></div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental / KM Charge</span><strong className="tabular">₹{formatINR(calc.base_rental)}</strong></div>
-              {calc.extra_km_charge > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(calc.extra_km_charge)}</strong></div>
-              )}
-              {calc.fuel_charge > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charge</span><strong className="tabular">₹{formatINR(calc.fuel_charge)}</strong></div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Bata</span><strong className="tabular">₹{formatINR(calc.driver_bata_total)}</strong></div>
-              {calc.additional_charges_total > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Other Applicable Charges</span><strong className="tabular">₹{formatINR(calc.additional_charges_total)}</strong></div>
-              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Additional Expenses</span><strong className="tabular">₹{formatINR(calc.additional_charges?.additional)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>{calc.additional_charges?.other_label || 'Other Expenses'}</span><strong className="tabular">₹{formatINR(calc.additional_charges?.other)}</strong></div>
               {calc.night_charge > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Night Charge</span><strong className="tabular">₹{formatINR(calc.night_charge)}</strong></div>
               )}
@@ -935,31 +944,33 @@ export default function OneDayCalculator() {
               <div className="no-print" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>{calc.method_explanation}</div>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '8px',
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--accent-gold-subtle)',
-                border: '1px solid var(--accent-gold-border)',
-                marginBottom: '12px',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>FINAL ESTIMATED AMOUNT</div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Exact integer-paise calculation</div>
+            <div className="print-grand-total">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                  padding: '12px 14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--accent-gold-subtle)',
+                  border: '1px solid var(--accent-gold-border)',
+                  marginBottom: '12px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>FINAL ESTIMATED AMOUNT</div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Exact integer-paise calculation</div>
+                </div>
+                <div className="tabular" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-heading)', fontFamily: 'var(--font-heading)' }}>
+                  ₹{formatINR(calc.final_amount)}
+                </div>
               </div>
-              <div className="tabular" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-heading)', fontFamily: 'var(--font-heading)' }}>
-                ₹{formatINR(calc.final_amount)}
-              </div>
-            </div>
 
-            <div className="print-only" style={{ fontSize: '8pt', color: '#475569' }}>
-              <strong>Terms:</strong> {company.terms}
+              <div className="print-only" style={{ fontSize: '8pt', color: '#475569' }}>
+                <strong>Terms:</strong> {company.terms}
+              </div>
             </div>
 
             <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

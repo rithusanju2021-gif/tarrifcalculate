@@ -93,6 +93,30 @@ export default function MultiDayCalculator() {
     },
     company,
     details: {
+      days: tourTotals.days.map((d) => ({
+        day_number: d.day_number,
+        title: d.title,
+        overnight_halt: d.overnight_halt,
+        stops: (d.stops || []).map((s) => ({ name: s.name })),
+        includeReturn: Boolean(d.includeReturn),
+        tariff_method: d.tariff_method,
+        method_label: d.method_label,
+        total_distance_km: d.total_distance_km,
+        day_rent_per_day: d.day_rent_per_day,
+        km_rate: d.km_rate,
+        fuel_cost_per_km: d.fuel_cost_per_km,
+        driver_bata_mode: d.driver_bata_mode,
+        driver_bata_per_day: d.driver_bata_per_day,
+        manual_driver_bata_total: d.manual_driver_bata_total,
+        driver_bata_total: d.driver_bata_total,
+        base_rental: d.base_rental,
+        extra_km_charge: d.extra_km_charge,
+        fuel_charge: d.fuel_charge,
+        additional_charges: d.additional_charges,
+        night_charge: d.night_charge,
+        discount_amount: d.discount_amount,
+        final_amount: d.final_amount,
+      })),
       summary: {
         days_count: tourTotals.days_count,
         chargeable_days: tourTotals.chargeable_days,
@@ -104,6 +128,14 @@ export default function MultiDayCalculator() {
         extra_km_charge: tourTotals.extra_km_charge,
         fuel_charge: tourTotals.fuel_charge,
         driver_bata_total: tourTotals.driver_bata_total,
+        toll_total: tourTotals.toll_total,
+        parking_total: tourTotals.parking_total,
+        permit_total: tourTotals.permit_total,
+        additional_fee_total: tourTotals.additional_fee_total,
+        other_total: tourTotals.other_total,
+        day_additional_charges_total: tourTotals.day_additional_charges_total,
+        combined_additional_charges_total: tourTotals.combined_additional_charges_total,
+        package_additional_charges: tourTotals.package_additional_charges,
         night_charge: tourTotals.night_charge,
         discount_amount: tourTotals.discount_amount,
         min_day_adjustment: tourTotals.min_day_adjustment,
@@ -164,6 +196,7 @@ export default function MultiDayCalculator() {
   const dayConfig = currentDayCalc
     ? {
         tariff_method: currentDayCalc.tariff_method,
+        trip_days: 1,
         day_rent: currentDayCalc.day_rent_per_day,
         included_km: currentDayCalc.included_km_per_day,
         extra_km_rate: currentDayCalc.extra_km_rate,
@@ -171,6 +204,8 @@ export default function MultiDayCalculator() {
         min_km_per_day: currentDayCalc.min_km_per_day,
         fuel_cost_per_km: currentDayCalc.fuel_cost_per_km,
         driver_bata: currentDayCalc.driver_bata_per_day,
+        driver_bata_mode: currentDayCalc.driver_bata_mode || 'daily',
+        manual_driver_bata_total: currentDayCalc.manual_driver_bata_total ?? 0,
         night_charge: currentDayCalc.night_charge,
         discount: currentDayCalc.discount_amount,
         custom_base_fee: currentDayCalc.custom_base_fee,
@@ -367,6 +402,47 @@ export default function MultiDayCalculator() {
           </div>
         </div>
       )}
+
+      {/* Print-Only Day-Wise Itinerary & Tariff Breakdown (keeps each day intact across pages) */}
+      <div className="print-only" style={{ marginBottom: '12px' }}>
+        <h2 style={{ fontSize: '11pt', fontWeight: 800, marginBottom: '6px' }}>
+          Day-Wise Itinerary &amp; Tariff Calculation ({tourTotals.days_count} Days)
+        </h2>
+        {tourTotals.days.map((d, idx) => {
+          const dc = d.additional_charges || {};
+          const stopNames = (d.stops || []).map((st) => st.name).filter(Boolean);
+          if (d.includeReturn && stopNames.length >= 2) stopNames.push(stopNames[0]);
+          const methodTag = d.tariff_method === 'km_wise' ? 'KM-Wise' : 'Day-Rent';
+          return (
+            <div key={`pday-${idx}`} className="print-day-block" style={{ border: '1px solid #cbd5e1', borderRadius: '4px', padding: '7px 9px', marginBottom: '6px', fontSize: '8.5pt' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderBottom: '1px solid #e2e8f0', paddingBottom: '3px', marginBottom: '3px' }}>
+                <span>Day {d.day_number}: {d.title}</span>
+                <span>{methodTag} | {formatKm(d.total_distance_km)} km</span>
+              </div>
+              {(stopNames.length > 0 || d.overnight_halt) && (
+                <div style={{ fontSize: '7.8pt', color: '#475569', marginBottom: '3px' }}>
+                  {stopNames.length > 0 ? `Route: ${stopNames.join(' → ')}` : ''}
+                  {stopNames.length > 0 && d.overnight_halt ? ' | ' : ''}
+                  {d.overnight_halt ? `Night Halt: ${d.overnight_halt}` : ''}
+                </div>
+              )}
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '4px 12px' }}>
+                <span>
+                  {d.tariff_method === 'km_wise' ? 'KM Charges' : 'Vehicle Rent'}: ₹{formatINR(d.base_rental)}
+                  {d.fuel_charge > 0 ? ` | Fuel: ₹${formatINR(d.fuel_charge)}` : ''}
+                  {` | Batta: ₹${formatINR(d.driver_bata_total)}`}
+                  {Number(dc.toll) > 0 ? ` | Toll: ₹${formatINR(dc.toll)}` : ''}
+                  {Number(dc.parking) > 0 ? ` | Parking: ₹${formatINR(dc.parking)}` : ''}
+                  {Number(dc.permit) > 0 ? ` | Permit: ₹${formatINR(dc.permit)}` : ''}
+                  {Number(dc.additional) > 0 ? ` | Additional: ₹${formatINR(dc.additional)}` : ''}
+                  {Number(dc.other) > 0 ? ` | ${dc.other_label || 'Other'}: ₹${formatINR(dc.other)}` : ''}
+                </span>
+                <strong className="tabular">Day {d.day_number} Total: ₹{formatINR(d.final_amount)}</strong>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       {/* Editor Grid */}
       <div className="grid-2col-calc">
@@ -672,11 +748,27 @@ export default function MultiDayCalculator() {
             config={dayConfig}
             onChangeConfig={(updates) => store.setDayTariffOverrides(store.activeDayIndex, updates)}
             onChangeMethod={(m) => store.setDayTariffMethod(store.activeDayIndex, m)}
-            onChangeLegacySubMethod={(sub) => store.setDayLegacySubMethod(store.activeDayIndex, sub)}
+            onChangeDriverBataMode={(mode) => store.setDayDriverBataMode(store.activeDayIndex, mode)}
+            onChangeManualBataTotal={(val) => store.setDayManualBataTotal(store.activeDayIndex, val)}
             onResetDefaults={() => store.resetDayTariffOverrides(store.activeDayIndex)}
+            onApplyToAllDays={() => {
+              store.applyPricingToAllDays(store.activeDayIndex, selectedVehicle?.tariff);
+              flashNotice(`Applied Day ${store.activeDayIndex + 1} method & rates to all ${store.days.length} days. Each day remains individually editable.`);
+            }}
+            additionalCharges={{
+              toll: 0,
+              parking: 0,
+              permit: 0,
+              additional: 0,
+              other: 0,
+              other_label: 'Other Expenses',
+              ...(currentDay.additionalCharges || {}),
+            }}
+            onChangeAdditionalCharges={(updates) => store.setDayAdditionalCharges(store.activeDayIndex, updates)}
+            expensesTitle={`Day ${store.activeDayIndex + 1} Individual Expenses (Optional, ₹)`}
             vehicleName={selectedVehicle?.name}
             actualKm={currentDayCalc?.total_distance_km ?? currentDay.actual_km}
-            showMinDays={false}
+            showTripDays={false}
           />
 
           <div id="multiday-summary" className="card-highlight" style={{ scrollMarginTop: '76px' }}>
@@ -702,13 +794,15 @@ export default function MultiDayCalculator() {
             )}
 
             <div className="no-print card-inset" style={{ marginBottom: '11px' }}>
+              <div className="label-text" style={{ marginBottom: '6px' }}>Overall Trip-Level Expenses (₹)</div>
               <div className="grid-form-auto">
                 <div><label className="label-text" htmlFor="md-min-days">Min Days</label><input id="md-min-days" type="number" min="1" className="input-field tabular" value={store.minBillingDaysOverride ?? selectedVehicle?.tariff?.min_billing_days ?? 1} onChange={(e) => store.setMinBillingDaysOverride(e.target.value)} /></div>
+                <div><label className="label-text" htmlFor="md-additional">Additional (₹)</label><input id="md-additional" type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.additional ?? 0} onChange={(e) => store.setPackageAdditionalCharges({ additional: parseNonNeg(e.target.value, 0) })} /></div>
                 <div><label className="label-text" htmlFor="md-toll">Toll (₹)</label><input id="md-toll" type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.toll} onChange={(e) => store.setPackageAdditionalCharges({ toll: parseNonNeg(e.target.value, 0) })} /></div>
                 <div><label className="label-text" htmlFor="md-permit">Permit (₹)</label><input id="md-permit" type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.permit} onChange={(e) => store.setPackageAdditionalCharges({ permit: parseNonNeg(e.target.value, 0) })} /></div>
                 <div><label className="label-text" htmlFor="md-parking">Parking (₹)</label><input id="md-parking" type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.parking} onChange={(e) => store.setPackageAdditionalCharges({ parking: parseNonNeg(e.target.value, 0) })} /></div>
                 <div><label className="label-text" htmlFor="md-other">Other (₹)</label><input id="md-other" type="number" min="0" className="input-field tabular" value={store.packageAdditionalCharges.other ?? 0} onChange={(e) => store.setPackageAdditionalCharges({ other: parseNonNeg(e.target.value, 0) })} /></div>
-                <div><label className="label-text" htmlFor="md-other-label">Other Label</label><input id="md-other-label" type="text" className="input-field" value={store.packageAdditionalCharges.other_label ?? 'Other Charges'} onChange={(e) => store.setPackageAdditionalCharges({ other_label: e.target.value })} placeholder="e.g. Hill Entry Fee" /></div>
+                <div><label className="label-text" htmlFor="md-other-label">Other Label</label><input id="md-other-label" type="text" className="input-field" value={store.packageAdditionalCharges.other_label ?? 'Other Expenses'} onChange={(e) => store.setPackageAdditionalCharges({ other_label: e.target.value })} placeholder="e.g. Hill Entry Fee" /></div>
                 <div><label className="label-text" htmlFor="md-night">Night Charge (₹)</label><input id="md-night" type="number" min="0" className="input-field tabular" value={store.packageNightCharge ?? 0} onChange={(e) => store.setPackageNightCharge(e.target.value)} /></div>
                 <div><label className="label-text" htmlFor="md-discount">Discount (₹)</label><input id="md-discount" type="number" min="0" className="input-field tabular" value={store.packageDiscount ?? 0} onChange={(e) => store.setPackageDiscount(e.target.value)} /></div>
               </div>
@@ -802,40 +896,41 @@ export default function MultiDayCalculator() {
 
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.81rem', marginBottom: '12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Duration / Chargeable Days</span><strong className="tabular">{tourTotals.days_count} Day(s) ({tourTotals.chargeable_days} chargeable)</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total Coverage KM</span><strong className="tabular">{formatKm(tourTotals.total_distance_km)} km</strong></div>
-              {tourTotals.included_distance_km > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Included / Min KM</span><strong className="tabular">{formatKm(tourTotals.included_distance_km)} km</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total Distance</span><strong className="tabular">{formatKm(tourTotals.total_distance_km)} km</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Vehicle Rent / KM Charges</span><strong className="tabular">₹{formatINR(tourTotals.base_rental)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charges</span><strong className="tabular">₹{formatINR(tourTotals.fuel_charge)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Batta Total</span><strong className="tabular">₹{formatINR(tourTotals.driver_bata_total)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Toll</span><strong className="tabular">₹{formatINR(tourTotals.toll_total)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Parking</span><strong className="tabular">₹{formatINR(tourTotals.parking_total)}</strong></div>
+              {tourTotals.permit_total > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>State Permit</span><strong className="tabular">₹{formatINR(tourTotals.permit_total)}</strong></div>
               )}
-              {tourTotals.extra_distance_km > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM</span><strong className="tabular">{formatKm(tourTotals.extra_distance_km)} km</strong></div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental Total</span><strong className="tabular">₹{formatINR(tourTotals.base_rental)}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(tourTotals.extra_km_charge)}</strong></div>
-              {tourTotals.fuel_charge > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charges (Legacy M1)</span><strong className="tabular">₹{formatINR(tourTotals.fuel_charge)}</strong></div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Bata Total</span><strong className="tabular">₹{formatINR(tourTotals.driver_bata_total)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Additional Expenses</span><strong className="tabular">₹{formatINR(tourTotals.additional_fee_total)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>{tourTotals.package_additional_charges?.other_label || 'Other Expenses'}</span><strong className="tabular">₹{formatINR(tourTotals.other_total)}</strong></div>
               {tourTotals.min_day_adjustment > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Min-Day Adjustment</span><strong className="tabular">₹{formatINR(tourTotals.min_day_adjustment)}</strong></div>
               )}
               {tourTotals.night_charge > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Night Charges</span><strong className="tabular">₹{formatINR(tourTotals.night_charge)}</strong></div>
               )}
-              {tourTotals.additional_charges_total > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Additional Charges</span><strong className="tabular">₹{formatINR(tourTotals.additional_charges_total)}</strong></div>
-              )}
               {tourTotals.discount_amount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--accent-emerald)' }}>Discount</span><strong className="tabular" style={{ color: 'var(--accent-emerald)' }}>−₹{formatINR(tourTotals.discount_amount)}</strong></div>
               )}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '12px 14px', borderRadius: 'var(--radius-md)', background: 'var(--accent-gold-subtle)', border: '1px solid var(--accent-gold-border)', marginBottom: '12px' }}>
-              <div>
-                <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>GRAND TOTAL</div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Sum of days + package charges</div>
+            <div className="print-grand-total">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '12px 14px', borderRadius: 'var(--radius-md)', background: 'var(--accent-gold-subtle)', border: '1px solid var(--accent-gold-border)', marginBottom: '12px' }}>
+                <div>
+                  <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>GRAND TOTAL</div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Sum of days + package charges</div>
+                </div>
+                <div className="tabular" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-heading)', fontFamily: 'var(--font-heading)' }}>
+                  ₹{formatINR(tourTotals.final_amount)}
+                </div>
               </div>
-              <div className="tabular" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-heading)', fontFamily: 'var(--font-heading)' }}>
-                ₹{formatINR(tourTotals.final_amount)}
+
+              <div className="print-only" style={{ fontSize: '8pt', color: '#475569', marginBottom: '6px' }}>
+                <strong>Terms:</strong> {company.terms}
               </div>
             </div>
 

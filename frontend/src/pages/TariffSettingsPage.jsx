@@ -126,33 +126,23 @@ export default function TariffSettingsView() {
           <BookOpen size={16} color="var(--accent-gold)" />
           <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Tariff Calculation Rules (Exact Paise Precision)</h2>
         </div>
-        <div className="grid-cards">
+        <div className="grid-form-2">
           <div className="card-inset">
-            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method A: Day-Rent</span>
+            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method A: KM-Wise</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(Days × Rent) + (max(0, Total KM − Included KM) × Extra Rate) + (Days × Bata) + Extra Charges</code>
+              <code>(Total KM × Rate/KM) + Driver Batta + Additional + Toll + Parking + Other Expenses</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Example (Innova Crysta): 385 km, 300 km incl., ₹4,500 rent, ₹22/km extra, ₹600 bata → ₹4,500 + (85 × ₹22) + ₹600 = <strong>₹6,970.00</strong>.
+              Driver Batta supports either Per-Day × Days or a Manual Total (never both together).
             </p>
           </div>
           <div className="card-inset">
-            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method B: Per-KM</span>
+            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method B: Day-Rent</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(max(Total KM, Min KM × Days) × Rate) + (Days × Bata) + Extra Charges</code>
+              <code>(Days × Daily Rent) + (Total KM × Fuel Rate/KM) + Driver Batta + Additional + Toll + Parking + Other Expenses</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Never charges extra KM twice above the minimum threshold.
-            </p>
-          </div>
-          <div className="card-inset">
-            <span className="badge badge-manual" style={{ marginBottom: '6px' }}>Legacy RTT Fuel/KM</span>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              M1 (≤ incl. limit): Rent + (KM × Fuel/KM) + Bata<br />
-              M2 (&gt; incl. limit): (Entire KM × KM Rate) + Bata
-            </p>
-            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Manual M1/M2 override preserved for legacy quotes.
+              Multi-day tours can mix KM-Wise and Day-Rent freely on each day.
             </p>
           </div>
         </div>
