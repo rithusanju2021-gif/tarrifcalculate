@@ -46,9 +46,10 @@ export function buildLocalWhatsAppText(payload) {
 
   lines.push(
     '------------------------',
+    `*Trip Type:* ${isMulti ? 'Multi-Day Tour Package' : 'One-Day Trip'}`,
     `*Trip:* ${payload.title || 'Tour Quotation'}`,
     `*Vehicle:* ${payload.vehicle_name || 'Tourist Vehicle'}`,
-    `*Total Distance:* ${formatKm(totalKm)} km`
+    `*Total Coverage KM:* ${formatKm(totalKm)} km`
   );
   if (customer.name) lines.push(`*Customer:* ${customer.name}`);
   if (customer.phone) lines.push(`*Phone:* ${customer.phone}`);
@@ -61,53 +62,36 @@ export function buildLocalWhatsAppText(payload) {
   lines.push('------------------------');
 
   if (!isMulti) {
-    const legs = details.legs || [];
-    if (legs.length > 0) {
-      lines.push('*Route Breakdown:*');
-      legs.forEach((leg, i) => {
-        lines.push(`  ${i + 1}. ${leg.from} -> ${leg.to} (${formatKm(leg.distance_km)} km, ~${Math.round(Number(leg.duration_min || 0))} min)`);
-      });
-      lines.push('');
-    }
     const calc = details.calculation || {};
-    if (calc.method_label) {
-      lines.push(`*Tariff Method:* ${calc.method_label}`);
+    if (calc.method_label || calc.base_rental !== undefined) {
+      lines.push(`*Rental Breakdown (${calc.method_label || 'Day-Rent Method'}):*`);
       lines.push(`- Chargeable Days: ${calc.chargeable_days || 1}`);
-      lines.push(`- Included / Min KM: ${formatKm(calc.included_distance_km)} km`);
-      lines.push(`- Extra KM: ${formatKm(calc.extra_distance_km)} km`);
+      if (Number(calc.included_distance_km) > 0) lines.push(`- Included / Min KM: ${formatKm(calc.included_distance_km)} km`);
+      if (Number(calc.extra_distance_km) > 0) lines.push(`- Extra KM: ${formatKm(calc.extra_distance_km)} km`);
       lines.push(`- Base Rental / KM Charge: ₹${formatINR(calc.base_rental)}`);
       if (Number(calc.extra_km_charge) > 0) lines.push(`- Extra KM Charge: ₹${formatINR(calc.extra_km_charge)}`);
       if (Number(calc.fuel_charge) > 0) lines.push(`- Fuel Charge: ₹${formatINR(calc.fuel_charge)}`);
       lines.push(`- Driver Bata: ₹${formatINR(calc.driver_bata_total)}`);
-      if (Number(calc.additional_charges_total) > 0) lines.push(`- Additional Charges: ₹${formatINR(calc.additional_charges_total)}`);
+      if (Number(calc.additional_charges_total) > 0) lines.push(`- Other Applicable Charges: ₹${formatINR(calc.additional_charges_total)}`);
       if (Number(calc.night_charge) > 0) lines.push(`- Night Charge: ₹${formatINR(calc.night_charge)}`);
       if (Number(calc.discount_amount) > 0) lines.push(`- Discount: -₹${formatINR(calc.discount_amount)}`);
-      if (calc.formula) lines.push(`_Formula: ${String(calc.formula).replaceAll('Rs. ', '₹')}_`);
     }
   } else {
-    const days = details.days || [];
-    lines.push('*Day-Wise Itinerary:*');
-    days.forEach((day, i) => {
-      const route = (day.stops || []).map((s) => s.name).filter(Boolean).join(' -> ') || day.title || `Day ${i + 1}`;
-      const halt = day.overnight_halt ? ` | Halt: ${day.overnight_halt}` : '';
-      lines.push(`*Day ${day.day_number || i + 1}:* ${route}${halt}`);
-      lines.push(`   ${formatKm(day.total_distance_km ?? day.actual_km)} km | ₹${formatINR(day.final_amount ?? day.total_cost)}`);
-    });
-
-    const summary = details.summary || null;
-    if (summary) {
-      lines.push('');
-      lines.push('*Package Summary:*');
-      lines.push(`- Chargeable Days: ${summary.chargeable_days ?? days.length} (travel: ${summary.days_count ?? days.length})`);
-      lines.push(`- Base Rental Total: ₹${formatINR(summary.base_rental)}`);
-      if (Number(summary.extra_km_charge) > 0) lines.push(`- Extra KM Charges: ₹${formatINR(summary.extra_km_charge)}`);
-      if (Number(summary.fuel_charge) > 0) lines.push(`- Fuel Charges: ₹${formatINR(summary.fuel_charge)}`);
-      lines.push(`- Driver Bata Total: ₹${formatINR(summary.driver_bata_total)}`);
-      if (Number(summary.min_day_adjustment) > 0) lines.push(`- Min Billing Day Adjustment: ₹${formatINR(summary.min_day_adjustment)}`);
-      if (Number(summary.night_charge) > 0) lines.push(`- Night Charges: ₹${formatINR(summary.night_charge)}`);
-      if (Number(summary.additional_charges_total) > 0) lines.push(`- Package Additional Charges: ₹${formatINR(summary.additional_charges_total)}`);
-      if (Number(summary.discount_amount) > 0) lines.push(`- Discount: -₹${formatINR(summary.discount_amount)}`);
-    }
+    const summary = details.summary || {};
+    const daysCount = summary.days_count ?? (details.days || []).length ?? 1;
+    const chargeableDays = summary.chargeable_days ?? daysCount;
+    lines.push('*Rental Breakdown:*');
+    lines.push(`- Duration: ${daysCount} day(s) (${chargeableDays} chargeable)`);
+    if (Number(summary.included_distance_km) > 0) lines.push(`- Included / Min KM: ${formatKm(summary.included_distance_km)} km`);
+    if (Number(summary.extra_distance_km) > 0) lines.push(`- Extra KM: ${formatKm(summary.extra_distance_km)} km`);
+    lines.push(`- Base Rental Total: ₹${formatINR(summary.base_rental)}`);
+    if (Number(summary.extra_km_charge) > 0) lines.push(`- Extra KM Charges: ₹${formatINR(summary.extra_km_charge)}`);
+    if (Number(summary.fuel_charge) > 0) lines.push(`- Fuel Charges: ₹${formatINR(summary.fuel_charge)}`);
+    lines.push(`- Driver Bata Total: ₹${formatINR(summary.driver_bata_total)}`);
+    if (Number(summary.min_day_adjustment) > 0) lines.push(`- Min Billing Day Adjustment: ₹${formatINR(summary.min_day_adjustment)}`);
+    if (Number(summary.night_charge) > 0) lines.push(`- Night Charges: ₹${formatINR(summary.night_charge)}`);
+    if (Number(summary.additional_charges_total) > 0) lines.push(`- Other Applicable Charges: ₹${formatINR(summary.additional_charges_total)}`);
+    if (Number(summary.discount_amount) > 0) lines.push(`- Discount: -₹${formatINR(summary.discount_amount)}`);
   }
 
   lines.push(
@@ -213,7 +197,7 @@ export async function downloadQuotationPdf(payload) {
 
     writeWrapped(`Trip: ${payload.title || 'Tour Quotation'}`, 10.5, 'bold', [15, 23, 42], 14);
     writeWrapped(
-      `Vehicle: ${payload.vehicle_name || 'Tourist Vehicle'} | Type: ${payload.is_multiday ? 'Multi-Day Tour' : 'One-Day Trip'} | Total Distance: ${formatKm(payload.total_km)} km`,
+      `Vehicle: ${payload.vehicle_name || 'Tourist Vehicle'} | Type: ${payload.is_multiday ? 'Multi-Day Tour Package' : 'One-Day Trip'} | Total Coverage KM: ${formatKm(payload.total_km)} km`,
       9,
       'normal',
       [30, 41, 59],
@@ -239,55 +223,37 @@ export async function downloadQuotationPdf(payload) {
     y += 8;
 
     if (!payload.is_multiday) {
-      writeWrapped('Route Legs & Distances', 10.8, 'bold', [15, 41, 66], 15);
-      (details.legs || []).forEach((leg, i) => {
-        writeWrapped(
-          `${i + 1}. ${leg.from} -> ${leg.to} : ${formatKm(leg.distance_km)} km (~${Math.round(Number(leg.duration_min || 0))} min) [${leg.source || 'LIVE'}]`,
-          8.8,
-          'normal',
-          [30, 41, 59],
-          12.5
-        );
-      });
-      y += 8;
       const calc = details.calculation || {};
-      writeWrapped('Calculation Explanation', 10.8, 'bold', [15, 41, 66], 15);
-      if (calc.explanation_lines?.length) {
-        calc.explanation_lines.forEach((ln) => writeWrapped(`- ${ln}`, 8.8, 'normal', [30, 41, 59], 12.5));
-      } else {
-        writeWrapped(`Method: ${calc.method_label || 'Day-Rent Method'}`, 8.8, 'bold', [30, 41, 59], 12.5);
-        writeWrapped(`Base Rental: Rs. ${formatINR(calc.base_rental)} | Extra KM Charge: Rs. ${formatINR(calc.extra_km_charge)} | Driver Bata: Rs. ${formatINR(calc.driver_bata_total)}`, 8.8, 'normal', [30, 41, 59], 12.5);
-      }
+      writeWrapped('Rental & Tariff Breakdown', 10.8, 'bold', [15, 41, 66], 15);
+      writeWrapped(`Method: ${calc.method_label || 'Day-Rent Method'}`, 8.8, 'bold', [30, 41, 59], 12.5);
+      writeWrapped(`Duration / Chargeable Days: ${calc.chargeable_days || 1} day(s)`, 8.8);
+      writeWrapped(`Total Coverage KM: ${formatKm(calc.total_distance_km ?? payload.total_km)} km`, 8.8, 'bold', [15, 41, 66], 12.5);
+      if (Number(calc.included_distance_km) > 0) writeWrapped(`Included / Min Billable KM: ${formatKm(calc.included_distance_km)} km`, 8.8);
+      if (Number(calc.extra_distance_km) > 0) writeWrapped(`Extra KM: ${formatKm(calc.extra_distance_km)} km`, 8.8);
+      writeWrapped(`Base Rental / KM Charge: Rs. ${formatINR(calc.base_rental)}`, 8.8);
+      if (Number(calc.extra_km_charge) > 0) writeWrapped(`Extra KM Charges: Rs. ${formatINR(calc.extra_km_charge)}`, 8.8);
+      if (Number(calc.fuel_charge) > 0) writeWrapped(`Fuel Charge: Rs. ${formatINR(calc.fuel_charge)}`, 8.8);
+      writeWrapped(`Driver Bata: Rs. ${formatINR(calc.driver_bata_total)}`, 8.8);
+      if (Number(calc.additional_charges_total) > 0) writeWrapped(`Other Applicable Charges: Rs. ${formatINR(calc.additional_charges_total)}`, 8.8);
+      if (Number(calc.night_charge) > 0) writeWrapped(`Night Charge: Rs. ${formatINR(calc.night_charge)}`, 8.8);
+      if (Number(calc.discount_amount) > 0) writeWrapped(`Discount: -Rs. ${formatINR(calc.discount_amount)}`, 8.8);
     } else {
-      const days = details.days || [];
-      writeWrapped('Day-Wise Itinerary', 10.8, 'bold', [15, 41, 66], 15);
-      days.forEach((day, i) => {
-        const route = (day.stops || []).map((s) => s.name).filter(Boolean).join(' -> ') || day.title || `Day ${i + 1}`;
-        writeWrapped(
-          `Day ${day.day_number || i + 1}: ${route} | Halt: ${day.overnight_halt || '-'} | ${formatKm(day.total_distance_km ?? day.actual_km)} km | Rs. ${formatINR(day.final_amount ?? day.total_cost)}`,
-          8.6,
-          'normal',
-          [30, 41, 59],
-          12.5
-        );
-      });
-      const summary = details.summary || null;
-      if (summary) {
-        y += 8;
-        writeWrapped('Package Tariff Totals', 10.8, 'bold', [15, 41, 66], 15);
-        writeWrapped(`Chargeable Days: ${summary.chargeable_days ?? days.length} (travel: ${summary.days_count ?? days.length})`, 8.6);
-        writeWrapped(`Total / Included / Extra KM: ${formatKm(summary.total_distance_km ?? payload.total_km)} / ${formatKm(summary.included_distance_km)} / ${formatKm(summary.extra_distance_km)} km`, 8.6);
-        writeWrapped(`Base Rental Total: Rs. ${formatINR(summary.base_rental)}`, 8.6);
-        writeWrapped(`Extra KM Charges: Rs. ${formatINR(summary.extra_km_charge)}`, 8.6);
-        if (Number(summary.fuel_charge) > 0) writeWrapped(`Fuel Charges (Legacy M1): Rs. ${formatINR(summary.fuel_charge)}`, 8.6);
-        writeWrapped(`Driver Bata Total: Rs. ${formatINR(summary.driver_bata_total)}`, 8.6);
-        if (Number(summary.min_day_adjustment) > 0) {
-          writeWrapped(`Min Billing Day Adjustment: Rs. ${formatINR(summary.min_day_adjustment)}`, 8.6);
-        }
-        if (Number(summary.additional_charges_total) > 0) {
-          writeWrapped(`Package Additional Charges: Rs. ${formatINR(summary.additional_charges_total)}`, 8.6);
-        }
-      }
+      const summary = details.summary || {};
+      const daysCount = summary.days_count ?? (details.days || []).length ?? 1;
+      const chargeableDays = summary.chargeable_days ?? daysCount;
+      writeWrapped('Package Rental & Tariff Breakdown', 10.8, 'bold', [15, 41, 66], 15);
+      writeWrapped(`Duration: ${daysCount} day(s) (${chargeableDays} chargeable day(s))`, 8.8);
+      writeWrapped(`Total Coverage KM: ${formatKm(summary.total_coverage_km ?? summary.total_distance_km ?? payload.total_km)} km`, 8.8, 'bold', [15, 41, 66], 12.5);
+      if (Number(summary.included_distance_km) > 0) writeWrapped(`Included / Min Billable KM: ${formatKm(summary.included_distance_km)} km`, 8.8);
+      if (Number(summary.extra_distance_km) > 0) writeWrapped(`Extra KM: ${formatKm(summary.extra_distance_km)} km`, 8.8);
+      writeWrapped(`Base Rental Total: Rs. ${formatINR(summary.base_rental)}`, 8.8);
+      if (Number(summary.extra_km_charge) > 0) writeWrapped(`Extra KM Charges: Rs. ${formatINR(summary.extra_km_charge)}`, 8.8);
+      if (Number(summary.fuel_charge) > 0) writeWrapped(`Fuel Charges: Rs. ${formatINR(summary.fuel_charge)}`, 8.8);
+      writeWrapped(`Driver Bata Total: Rs. ${formatINR(summary.driver_bata_total)}`, 8.8);
+      if (Number(summary.min_day_adjustment) > 0) writeWrapped(`Minimum Billing Day Adjustment: Rs. ${formatINR(summary.min_day_adjustment)}`, 8.8);
+      if (Number(summary.additional_charges_total) > 0) writeWrapped(`Other Applicable Charges: Rs. ${formatINR(summary.additional_charges_total)}`, 8.8);
+      if (Number(summary.night_charge) > 0) writeWrapped(`Night Charges: Rs. ${formatINR(summary.night_charge)}`, 8.8);
+      if (Number(summary.discount_amount) > 0) writeWrapped(`Discount: -Rs. ${formatINR(summary.discount_amount)}`, 8.8);
     }
 
     y += 10;

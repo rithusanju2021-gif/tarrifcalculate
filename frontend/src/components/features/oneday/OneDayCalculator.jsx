@@ -70,6 +70,7 @@ export default function OneDayCalculator() {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [manualDrafts, setManualDrafts] = useState({});
   const [totalKmDraft, setTotalKmDraft] = useState('');
+  const [sightseeingDraft, setSightseeingDraft] = useState('');
   const [showPreview, setShowPreview] = useState(false);
   const [optSuggestion, setOptSuggestion] = useState(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
@@ -90,7 +91,6 @@ export default function OneDayCalculator() {
     store.includeReturn && store.stops.length >= 2
       ? [...store.stops, store.stops[0]]
       : store.stops;
-  const routeSequenceText = routeSequenceList.map((s) => s.name).join(' → ');
 
   const handleAddStop = (loc) => {
     const res = store.addStop(loc);
@@ -173,13 +173,22 @@ export default function OneDayCalculator() {
     },
     company,
     details: {
-      route_sequence: routeSequenceText,
-      distance_mode: distSummary.distanceMode,
-      auto_total_km: distSummary.autoTotalKm,
-      calculated_total_km: distSummary.calculatedTotalKm,
-      is_total_overridden: isTotalOverridden,
-      legs: store.legs,
-      calculation: calc,
+      total_coverage_km: calc.total_distance_km,
+      calculation: {
+        method_label: calc.method_label,
+        chargeable_days: calc.chargeable_days,
+        min_billing_days: calc.min_billing_days,
+        total_distance_km: calc.total_distance_km,
+        included_distance_km: calc.included_distance_km,
+        extra_distance_km: calc.extra_distance_km,
+        base_rental: calc.base_rental,
+        extra_km_charge: calc.extra_km_charge,
+        fuel_charge: calc.fuel_charge,
+        driver_bata_total: calc.driver_bata_total,
+        additional_charges_total: calc.additional_charges_total,
+        night_charge: calc.night_charge,
+        discount_amount: calc.discount_amount,
+      },
     },
   });
 
@@ -234,6 +243,7 @@ export default function OneDayCalculator() {
         includeReturn: store.includeReturn,
         manualOverrides: store.manualOverrides,
         manualTotalKmOverride: store.manualTotalKmOverride,
+        localSightseeingKm: store.localSightseeingKm,
         autoTotalKm: store.autoTotalKm,
         legs: store.legs,
         totalKm: store.totalKm,
@@ -545,8 +555,8 @@ export default function OneDayCalculator() {
             </label>
           </div>
 
-          {/* Route Sequence & Legs */}
-          <div className="card">
+          {/* Route Sequence & Legs (internal workspace only — hidden on print) */}
+          <div className="card no-print">
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Route Legs</h2>
@@ -748,6 +758,37 @@ export default function OneDayCalculator() {
 
               <div style={{ paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
+                  <label className="label-text" htmlFor="oneday-local-sightseeing-km" style={{ marginBottom: 0 }}>
+                    Local Sightseeing KM (Manual)
+                  </label>
+                  <span className="tabular" style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-gold)' }}>
+                    Total Coverage: {finalKm.toFixed(2)} km
+                  </span>
+                </div>
+                <input
+                  id="oneday-local-sightseeing-km"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  className="input-field tabular"
+                  placeholder="0"
+                  value={sightseeingDraft !== '' ? sightseeingDraft : (store.localSightseeingKm ? String(store.localSightseeingKm) : '')}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setSightseeingDraft(raw);
+                    const res = store.setLocalSightseeingKm(raw);
+                    setValidationMsg(res && !res.ok ? res.error : '');
+                  }}
+                />
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  {isTotalOverridden
+                    ? 'Total Journey Distance override is active below (sightseeing KM is kept here separately and not double-added).'
+                    : `Intercity route (${distSummary.calculatedTotalKm.toFixed(2)} km) + Local sightseeing (${distSummary.localSightseeingKm.toFixed(2)} km) = ${distSummary.combinedCoverageKm.toFixed(2)} km Total Coverage.`}
+                </div>
+              </div>
+
+              <div style={{ paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
                   <label className="label-text" htmlFor="oneday-total-km-override" style={{ marginBottom: 0 }}>
                     TOTAL JOURNEY DISTANCE (KM) — Independent Override
                   </label>
@@ -835,45 +876,63 @@ export default function OneDayCalculator() {
               <MethodBadge tariffMethod={calc.tariff_method} legacyAppliedMethod={calc.legacy_applied_method} isManualOverride={calc.is_manual_override} />
             </div>
 
+            <div className="print-only card-inset" style={{ marginBottom: '10px', fontSize: '0.84rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Trip Type</span><strong>One-Day Trip</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Total Coverage KM</span><strong className="tabular">{calc.total_distance_km.toFixed(2)} km</strong></div>
+            </div>
+
             {store.hasRoutingError && !isTotalOverridden && (
-              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+              <div className="alert-bar alert-warn no-print" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
                 <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <span>Some legs failed to route. Amount below includes only resolved legs — enter manual leg KM or override Total Journey Distance.</span>
               </div>
             )}
             {store.legs.some((l) => l.needs_recalculation) && !isTotalOverridden && (
-              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+              <div className="alert-bar alert-warn no-print" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
                 <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <span>One or more legs changed endpoint and kept their manual KM — review or tap Recalc on those legs.</span>
               </div>
             )}
             {!store.isCalculatingDistance && store.stops.length >= 2 && finalKm === 0 && !store.hasRoutingError && (
-              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+              <div className="alert-bar alert-warn no-print" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
                 <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span>Total journey distance is currently 0 km. Verify road distance or enter manual KM before sending a quotation.</span>
+                <span>Total coverage distance is currently 0 km. Verify road distance or enter manual KM before sending a quotation.</span>
               </div>
             )}
 
-            {/* Structured Step-by-Step Calculation Explanation (Section 4F) */}
+            {/* Structured Calculation Breakdown (no internal leg split on print) */}
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', marginBottom: '12px' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '2px' }}>
                 Calculation Breakdown
               </div>
-              {calc.explanation_lines.map((line, i) => (
-                <div
-                  key={`exp-${i}`}
-                  className="tabular"
-                  style={{
-                    color: i === calc.explanation_lines.length - 1 ? 'var(--text-heading)' : 'var(--text-secondary)',
-                    fontWeight: i === calc.explanation_lines.length - 1 ? 700 : 400,
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {line}
-                </div>
-              ))}
-              <div style={{ height: '1px', background: 'var(--border-subtle)', margin: '4px 0' }} />
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>{calc.method_explanation}</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Method</span><strong>{calc.method_label}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total Coverage KM</span><strong className="tabular">{calc.total_distance_km.toFixed(2)} km</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Chargeable Days</span><strong className="tabular">{calc.chargeable_days}</strong></div>
+              {calc.included_distance_km > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Included / Min KM</span><strong className="tabular">{calc.included_distance_km.toFixed(2)} km</strong></div>
+              )}
+              {calc.extra_distance_km > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM</span><strong className="tabular">{calc.extra_distance_km.toFixed(2)} km</strong></div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental / KM Charge</span><strong className="tabular">₹{formatINR(calc.base_rental)}</strong></div>
+              {calc.extra_km_charge > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(calc.extra_km_charge)}</strong></div>
+              )}
+              {calc.fuel_charge > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charge</span><strong className="tabular">₹{formatINR(calc.fuel_charge)}</strong></div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Bata</span><strong className="tabular">₹{formatINR(calc.driver_bata_total)}</strong></div>
+              {calc.additional_charges_total > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Other Applicable Charges</span><strong className="tabular">₹{formatINR(calc.additional_charges_total)}</strong></div>
+              )}
+              {calc.night_charge > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Night Charge</span><strong className="tabular">₹{formatINR(calc.night_charge)}</strong></div>
+              )}
+              {calc.discount_amount > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--accent-emerald)' }}>Discount</span><strong className="tabular" style={{ color: 'var(--accent-emerald)' }}>−₹{formatINR(calc.discount_amount)}</strong></div>
+              )}
+              <div className="no-print" style={{ height: '1px', background: 'var(--border-subtle)', margin: '4px 0' }} />
+              <div className="no-print" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>{calc.method_explanation}</div>
             </div>
 
             <div
@@ -984,6 +1043,7 @@ export default function OneDayCalculator() {
           store.resetRoute();
           setManualDrafts({});
           setTotalKmDraft('');
+          setSightseeingDraft('');
           setEditingStopId(null);
           setOptSuggestion(null);
           setValidationMsg('');

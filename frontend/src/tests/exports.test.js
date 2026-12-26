@@ -19,9 +19,10 @@ test('buildWhatsAppUrl prepends India +91 for 10-digit Indian numbers (AUD-030)'
   assert.ok(buildWhatsAppUrl('Hello', '').startsWith('https://wa.me/?text='));
 });
 
-test('buildLocalWhatsAppText uses 2-decimal km & matches unified template (AUD-004, AUD-021)', () => {
+test('buildLocalWhatsAppText shows ONLY Total Coverage KM and hides internal leg/sightseeing/formula details', () => {
   const calc = calculateTripTariff({
-    actual_km: 384.96,
+    actual_km: 344.96,
+    local_sightseeing_km: 40,
     trip_days: 1,
     tariff_method: 'day_rent',
     day_rent: 4500,
@@ -33,40 +34,50 @@ test('buildLocalWhatsAppText uses 2-decimal km & matches unified template (AUD-0
     title: 'Madurai Tour',
     vehicle_name: 'Innova Crysta',
     is_multiday: false,
-    total_km: 384.96,
+    total_km: calc.total_coverage_km,
     total_cost: calc.final_amount,
     details: {
       legs: [
-        { from: 'Madurai', to: 'Rameswaram', distance_km: 172.46, duration_min: 180 },
-        { from: 'Rameswaram', to: 'Madurai', distance_km: 212.50, duration_min: 210 },
+        { from: 'Madurai', to: 'Rameswaram', distance_km: 172.46, duration_min: 180, source: 'LIVE' },
+        { from: 'Rameswaram', to: 'Madurai', distance_km: 172.50, duration_min: 210, source: 'MANUAL' },
       ],
       calculation: calc,
     },
   });
-  assert.ok(text.includes('172.46 km'));
+  assert.ok(text.includes('*Total Coverage KM:* 384.96 km'));
   assert.ok(text.includes('84.96 km'));
-  assert.ok(!text.includes('85.0 km'));
-  assert.ok(text.includes('_Formula:'));
   assert.ok(text.includes('₹6,969.12'));
+  assert.ok(!text.includes('172.46'));
+  assert.ok(!text.includes('344.96'));
+  assert.ok(!text.includes('40.00 km'));
+  assert.ok(!text.includes('Route Breakdown'));
+  assert.ok(!text.includes('_Formula:'));
+  assert.ok(!text.includes('LIVE'));
+  assert.ok(!text.includes('MANUAL'));
 });
 
-test('buildLocalWhatsAppText includes multi-day min_day_adjustment & package charges (AUD-003)', () => {
+test('buildLocalWhatsAppText includes multi-day min_day_adjustment, package charges & hides per-day routes/KM', () => {
   const tour = calculateMultiDayTour(
-    [{ day_number: 1, title: 'Day 1', actual_km: 200, tariff_method: 'day_rent', day_rent: 3000, included_km: 250, extra_km_rate: 16, driver_bata: 500 }],
+    [
+      { day_number: 1, title: 'Day 1', actual_km: 180, local_sightseeing_km: 20, tariff_method: 'day_rent', day_rent: 3000, included_km: 250, extra_km_rate: 16, driver_bata: 500, stops: [{ name: 'Madurai' }, { name: 'Rameswaram' }] },
+    ],
     2,
     { toll: 500, permit: 250 }
   );
+  assert.equal(tour.total_coverage_km, 200);
   const text = buildLocalWhatsAppText({
     title: 'Short Tour',
     vehicle_name: 'Maruti Ertiga',
     is_multiday: true,
-    total_km: tour.total_distance_km,
+    total_km: tour.total_coverage_km,
     total_cost: tour.final_amount,
     details: {
       days: tour.days,
       summary: {
         days_count: tour.days_count,
         chargeable_days: tour.chargeable_days,
+        total_coverage_km: tour.total_coverage_km,
+        total_distance_km: tour.total_distance_km,
         base_rental: tour.base_rental,
         extra_km_charge: tour.extra_km_charge,
         fuel_charge: tour.fuel_charge,
@@ -76,7 +87,11 @@ test('buildLocalWhatsAppText includes multi-day min_day_adjustment & package cha
       },
     },
   });
+  assert.ok(text.includes('*Total Coverage KM:* 200.00 km'));
   assert.ok(text.includes('Min Billing Day Adjustment: ₹3,500.00'));
-  assert.ok(text.includes('Package Additional Charges: ₹750.00'));
+  assert.ok(text.includes('Other Applicable Charges: ₹750.00'));
   assert.ok(text.includes('GRAND TOTAL: ₹7,750.00'));
+  assert.ok(!text.includes('Madurai -> Rameswaram'));
+  assert.ok(!text.includes('180.00'));
+  assert.ok(!text.includes('20.00 km'));
 });

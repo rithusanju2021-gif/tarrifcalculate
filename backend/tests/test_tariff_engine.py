@@ -138,6 +138,38 @@ def test_combined_methods_a_through_h_and_prompt_example():
 
     # One-way vs round-trip rate differentiation
     ow = calculate_trip_tariff(actual_km=100, tariff_method="per_km_flat", trip_type="one_way", km_rate=15, one_way_km_rate=18, round_trip_km_rate=14)
+    assert ow["final_amount_paise"] == 180000
+
+    # Local sightseeing KM adds to Total Coverage KM identically to JS engine
+    sight = calculate_trip_tariff(
+        actual_km=220.5,
+        local_sightseeing_km=45.25,
+        trip_days=1,
+        tariff_method="day_rent",
+        day_rent=2000,
+        included_km=250,
+        extra_km_rate=16,
+        driver_bata=300,
+    )
+    assert sight["route_distance_km"] == 220.5
+    assert sight["local_sightseeing_km"] == 45.25
+    assert sight["total_coverage_km"] == 265.75
+    assert sight["extra_distance_km"] == 15.75
+    assert sight["final_amount_paise"] == 255200
+
+    md_sight = calculate_multiday_tour(
+        days_data=[
+            {"day_number": 1, "actual_km": 180, "local_sightseeing_km": 30, "tariff_method": "per_km_flat", "km_rate": 10, "driver_bata": 200},
+            {"day_number": 2, "actual_km": 150.5, "local_sightseeing_km": 49.5, "tariff_method": "per_km_flat", "km_rate": 10, "driver_bata": 200},
+        ],
+        min_billing_days=1,
+    )
+    assert md_sight["route_distance_km"] == 330.5
+    assert md_sight["local_sightseeing_km"] == 79.5
+    assert md_sight["total_coverage_km"] == 410.0
+    assert md_sight["final_amount_paise"] == 450000
+
+    assert "Local Sightseeing KM cannot be negative." in validate_tariff_inputs({"local_sightseeing_km": -5})
     rt = calculate_trip_tariff(actual_km=100, tariff_method="per_km_flat", trip_type="round_trip", km_rate=15, one_way_km_rate=18, round_trip_km_rate=14)
     assert ow["final_amount_paise"] == 180000
     assert rt["final_amount_paise"] == 140000

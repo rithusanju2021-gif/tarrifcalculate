@@ -89,6 +89,7 @@ def validate_tariff_inputs(data: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     numeric_fields = [
         ("actual_km", "Total KM"),
+        ("local_sightseeing_km", "Local Sightseeing KM"),
         ("day_rent", "Daily Rental"),
         ("included_km", "Included KM"),
         ("extra_km_rate", "Extra KM Rate"),
@@ -173,6 +174,7 @@ def _resolve_km_rate(
 def calculate_trip_tariff(
     *,
     actual_km: Any = 0,
+    local_sightseeing_km: Any = 0,
     trip_days: int = 1,
     min_billing_days: int = 1,
     tariff_method: str = "day_rent",
@@ -194,7 +196,9 @@ def calculate_trip_tariff(
     custom_base_fee: Any = 0,
 ) -> dict[str, Any]:
     """Calculate trip rental tariff with exact Decimal precision and transparent breakdown."""
-    km = round_curr(to_decimal(actual_km))
+    route_km = round_curr(to_decimal(actual_km))
+    sightseeing_km = round_curr(to_decimal(local_sightseeing_km))
+    km = round_curr(route_km + sightseeing_km)
     t_days = max(1, int(trip_days or 1))
     min_days = max(1, int(min_billing_days or 1))
     chargeable_days = max(t_days, min_days)
@@ -462,6 +466,9 @@ def calculate_trip_tariff(
         "trip_days": t_days,
         "min_billing_days": min_days,
         "chargeable_days": chargeable_days,
+        "route_distance_km": float(route_km),
+        "local_sightseeing_km": float(sightseeing_km),
+        "total_coverage_km": float(km),
         "total_distance_km": float(km),
         "included_distance_km": float(included_distance),
         "min_billable_distance_km": float(min_billable_distance),
@@ -541,6 +548,8 @@ def calculate_multiday_tour(
                                 - package_discount_paise)
     """
     calculated_days: list[dict[str, Any]] = []
+    total_route_km_paise = 0
+    total_sightseeing_km_paise = 0
     total_km_paise = 0
     total_inc_paise = 0
     total_extra_paise = 0
@@ -555,6 +564,7 @@ def calculate_multiday_tour(
     for idx, day in enumerate(days_data):
         calc = calculate_trip_tariff(
             actual_km=day.get("actual_km", 0),
+            local_sightseeing_km=day.get("local_sightseeing_km", 0),
             trip_days=1,
             min_billing_days=1,
             tariff_method=day.get("tariff_method", "day_rent"),
@@ -574,6 +584,8 @@ def calculate_multiday_tour(
             custom_base_fee=day.get("custom_base_fee", 0),
         )
 
+        total_route_km_paise += to_paise(to_decimal(calc["route_distance_km"]))
+        total_sightseeing_km_paise += to_paise(to_decimal(calc["local_sightseeing_km"]))
         total_km_paise += to_paise(to_decimal(calc["total_distance_km"]))
         total_inc_paise += to_paise(to_decimal(calc["included_distance_km"]))
         total_extra_paise += to_paise(to_decimal(calc["extra_distance_km"]))
@@ -641,6 +653,9 @@ def calculate_multiday_tour(
         "min_day_adjustment_paise": min_day_adj_paise,
         "min_day_adjustment_detail": min_day_adj_detail,
         "calculated_distance_km": total_km_paise / 100.0,
+        "route_distance_km": total_route_km_paise / 100.0,
+        "local_sightseeing_km": total_sightseeing_km_paise / 100.0,
+        "total_coverage_km": display_km_paise / 100.0,
         "is_total_distance_overridden": has_override,
         "total_distance_km": display_km_paise / 100.0,
         "included_distance_km": total_inc_paise / 100.0,

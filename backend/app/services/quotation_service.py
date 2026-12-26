@@ -158,7 +158,7 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
             ),
             Paragraph(
                 f"<b>Passengers:</b> {_esc(customer.get('passengers') or '—')} | "
-                f"<b>Total Distance:</b> {format_km_precise(total_km)} km",
+                f"<b>Total Coverage KM:</b> {format_km_precise(total_km)} km",
                 s_body,
             ),
         ],
@@ -184,65 +184,28 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
     story.append(overview_tbl)
     story.append(Spacer(1, 11))
 
-    # 3. Itinerary / Route Legs
+    # 3. Clean Customer-Facing Tariff Breakdown (NO individual leg/route/sightseeing KM or API internals)
     if not is_multiday:
-        legs = details.get("legs") or []
-        seq = details.get("route_sequence")
-        if seq:
-            story.append(Paragraph(f"<b>Route Sequence:</b> {_esc(seq)}", s_body))
-            story.append(Spacer(1, 6))
-
-        story.append(Paragraph("Route Legs & Road Distance Breakdown", s_h2))
-        leg_rows = [[
-            Paragraph("<b>#</b>", s_bold),
-            Paragraph("<b>From</b>", s_bold),
-            Paragraph("<b>To</b>", s_bold),
-            Paragraph("<b>Distance</b>", s_bold),
-            Paragraph("<b>Est. Time</b>", s_bold),
-            Paragraph("<b>Source</b>", s_bold),
-        ]]
-        for idx, leg in enumerate(legs, 1):
-            leg_rows.append([
-                Paragraph(str(idx), s_body),
-                Paragraph(_esc(leg.get("from")), s_body),
-                Paragraph(_esc(leg.get("to")), s_body),
-                Paragraph(f"{format_km_precise(leg.get('distance_km'))} km", s_body),
-                Paragraph(f"~{_safe_float(leg.get('duration_min')):.0f} min", s_body),
-                Paragraph(_esc(leg.get("source") or "LIVE"), s_bold),
-            ])
-        if not legs:
-            leg_rows.append([Paragraph("—", s_body), Paragraph("No route legs recorded", s_body), "", "", "", ""])
-        leg_tbl = Table(leg_rows, colWidths=[24, 157, 157, 72, 60, 65], repeatRows=1)
-        leg_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), head_bg),
-            ("BOX", (0, 0), (-1, -1), 0.6, border_col),
-            ("INNERGRID", (0, 0), (-1, -1), 0.4, border_col),
-            ("TOPPADDING", (0, 0), (-1, -1), 4.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ]))
-        story.append(leg_tbl)
-        story.append(Spacer(1, 11))
-
         calc = details.get("calculation") or {}
-        story.append(Paragraph("Tariff Calculation Breakdown", s_h2))
+        story.append(Paragraph("Rental & Tariff Breakdown", s_h2))
         t_rows = [
             [Paragraph("<b>Component</b>", s_bold), Paragraph("<b>Value</b>", s_bold)],
             [Paragraph("Calculation Method", s_body), Paragraph(_esc(calc.get("method_label") or "Day-Rent Method"), s_body)],
-            [Paragraph("Chargeable Days (Min Days)", s_body), Paragraph(f"{calc.get('chargeable_days', 1)} day(s) (min {calc.get('min_billing_days', 1)})", s_body)],
-            [Paragraph("Total Distance", s_body), Paragraph(f"{format_km_precise(calc.get('total_distance_km', total_km))} km", s_body)],
-            [Paragraph("Included / Min Billable Distance", s_body), Paragraph(f"{format_km_precise(calc.get('included_distance_km'))} km", s_body)],
-            [Paragraph("Extra Distance", s_body), Paragraph(f"{format_km_precise(calc.get('extra_distance_km'))} km", s_body)],
-            [Paragraph("Base Rental / KM Charge", s_body), Paragraph(_fmt_rs(calc.get("base_rental")), s_body)],
-            [Paragraph("Extra KM Charges", s_body), Paragraph(_fmt_rs(calc.get("extra_km_charge")), s_body)],
+            [Paragraph("Duration / Chargeable Days", s_body), Paragraph(f"{calc.get('chargeable_days', 1)} day(s) (min {calc.get('min_billing_days', 1)})", s_body)],
+            [Paragraph("Total Coverage KM", s_body), Paragraph(f"{format_km_precise(calc.get('total_distance_km', total_km))} km", s_bold)],
         ]
+        if _safe_float(calc.get("included_distance_km")) > 0:
+            t_rows.append([Paragraph("Included / Min Billable KM", s_body), Paragraph(f"{format_km_precise(calc.get('included_distance_km'))} km", s_body)])
+        if _safe_float(calc.get("extra_distance_km")) > 0:
+            t_rows.append([Paragraph("Extra KM", s_body), Paragraph(f"{format_km_precise(calc.get('extra_distance_km'))} km", s_body)])
+        t_rows.append([Paragraph("Base Rental / KM Charge", s_body), Paragraph(_fmt_rs(calc.get("base_rental")), s_body)])
+        if _safe_float(calc.get("extra_km_charge")) > 0:
+            t_rows.append([Paragraph("Extra KM Charges", s_body), Paragraph(_fmt_rs(calc.get("extra_km_charge")), s_body)])
         if _safe_float(calc.get("fuel_charge")) > 0:
-            t_rows.append([Paragraph("Fuel Charge (Legacy Method 1)", s_body), Paragraph(_fmt_rs(calc.get("fuel_charge")), s_body)])
+            t_rows.append([Paragraph("Fuel Charge", s_body), Paragraph(_fmt_rs(calc.get("fuel_charge")), s_body)])
         t_rows.append([Paragraph("Driver Bata", s_body), Paragraph(_fmt_rs(calc.get("driver_bata_total")), s_body)])
         if _safe_float(calc.get("additional_charges_total")) > 0:
-            t_rows.append([Paragraph("Additional Charges (Toll / Parking / Permit / Other)", s_body), Paragraph(_fmt_rs(calc.get("additional_charges_total")), s_body)])
+            t_rows.append([Paragraph("Other Applicable Charges", s_body), Paragraph(_fmt_rs(calc.get("additional_charges_total")), s_body)])
         if _safe_float(calc.get("night_charge")) > 0:
             t_rows.append([Paragraph("Night Charge", s_body), Paragraph(_fmt_rs(calc.get("night_charge")), s_body)])
         if _safe_float(calc.get("discount_amount")) > 0:
@@ -255,105 +218,57 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
             ("BACKGROUND", (0, -1), (-1, -1), bg_light),
             ("BOX", (0, 0), (-1, -1), 0.6, border_col),
             ("INNERGRID", (0, 0), (-1, -1), 0.4, border_col),
-            ("TOPPADDING", (0, 0), (-1, -1), 4.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
             ("LEFTPADDING", (0, 0), (-1, -1), 7),
             ("RIGHTPADDING", (0, 0), (-1, -1), 7),
         ]))
         story.append(t_tbl)
-
-        exp_lines = calc.get("explanation_lines") or []
-        if exp_lines:
-            story.append(Spacer(1, 8))
-            story.append(Paragraph("Calculation Explanation", s_h2))
-            exp_text = "<br/>".join(_esc(str(ln)) for ln in exp_lines)
-            exp_tbl = Table([[Paragraph(exp_text, s_small)]], colWidths=[535])
-            exp_tbl.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), bg_light),
-                ("BOX", (0, 0), (-1, -1), 0.5, border_col),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-            ]))
-            story.append(exp_tbl)
     else:
-        days = details.get("days") or []
-        story.append(Paragraph("Day-Wise Tour Itinerary & Rental Summary", s_h2))
-        d_rows = [[
-            Paragraph("<b>Day</b>", s_bold),
-            Paragraph("<b>Route / Stops</b>", s_bold),
-            Paragraph("<b>Halt</b>", s_bold),
-            Paragraph("<b>KM</b>", s_bold),
-            Paragraph("<b>Method</b>", s_bold),
-            Paragraph("<b>Day Total</b>", s_bold),
-        ]]
-        for idx, day in enumerate(days, 1):
-            stops_list = [s.get("name", "") for s in (day.get("stops") or []) if isinstance(s, dict) and s.get("name")]
-            route_str = " -> ".join(stops_list) if stops_list else (day.get("title") or f"Day {idx}")
-            method_short = "Day-Rent" if day.get("tariff_method") == "day_rent" else ("Per-KM" if day.get("tariff_method") == "per_km" else "Legacy")
-            d_rows.append([
-                Paragraph(f"Day {day.get('day_number', idx)}", s_bold),
-                Paragraph(_esc(route_str), s_body),
-                Paragraph(_esc(day.get("overnight_halt") or "—"), s_body),
-                Paragraph(format_km_precise(day.get("total_distance_km", day.get("actual_km"))), s_body),
-                Paragraph(method_short, s_body),
-                Paragraph(_fmt_rs(day.get("final_amount", day.get("total_cost"))), s_bold),
-            ])
-        d_tbl = Table(d_rows, colWidths=[40, 204, 76, 58, 60, 97], repeatRows=1)
-        d_tbl.setStyle(TableStyle([
+        summary = details.get("summary") or {}
+        days_count = summary.get("days_count") or len(details.get("days") or []) or 1
+        chargeable_days = summary.get("chargeable_days") or days_count
+        story.append(Paragraph("Package Rental & Tariff Breakdown", s_h2))
+        sum_rows = [
+            [Paragraph("<b>Component</b>", s_bold), Paragraph("<b>Value</b>", s_bold)],
+            [Paragraph("Trip Duration", s_body), Paragraph(f"{days_count} day(s) ({chargeable_days} chargeable day(s))", s_body)],
+            [Paragraph("Total Coverage KM", s_body), Paragraph(f"{format_km_precise(summary.get('total_coverage_km', summary.get('total_distance_km', total_km)))} km", s_bold)],
+        ]
+        if _safe_float(summary.get("included_distance_km")) > 0:
+            sum_rows.append([Paragraph("Included / Min Billable KM", s_body), Paragraph(f"{format_km_precise(summary.get('included_distance_km'))} km", s_body)])
+        if _safe_float(summary.get("extra_distance_km")) > 0:
+            sum_rows.append([Paragraph("Extra KM", s_body), Paragraph(f"{format_km_precise(summary.get('extra_distance_km'))} km", s_body)])
+        sum_rows.append([Paragraph("Base Rental Total", s_body), Paragraph(_fmt_rs(summary.get("base_rental")), s_body)])
+        if _safe_float(summary.get("extra_km_charge")) > 0:
+            sum_rows.append([Paragraph("Extra KM Charges", s_body), Paragraph(_fmt_rs(summary.get("extra_km_charge")), s_body)])
+        if _safe_float(summary.get("fuel_charge")) > 0:
+            sum_rows.append([Paragraph("Fuel Charges", s_body), Paragraph(_fmt_rs(summary.get("fuel_charge")), s_body)])
+        sum_rows.append([Paragraph("Driver Bata Total", s_body), Paragraph(_fmt_rs(summary.get("driver_bata_total")), s_body)])
+        if _safe_float(summary.get("min_day_adjustment")) > 0:
+            adj_label = "Minimum Billing Day Adjustment"
+            if summary.get("min_day_adjustment_detail"):
+                adj_label += f" ({_esc(summary['min_day_adjustment_detail'])})"
+            sum_rows.append([Paragraph(adj_label, s_body), Paragraph(_fmt_rs(summary.get("min_day_adjustment")), s_body)])
+        if _safe_float(summary.get("additional_charges_total")) > 0:
+            sum_rows.append([Paragraph("Other Applicable Charges", s_body), Paragraph(_fmt_rs(summary.get("additional_charges_total")), s_body)])
+        if _safe_float(summary.get("night_charge")) > 0:
+            sum_rows.append([Paragraph("Night Charges", s_body), Paragraph(_fmt_rs(summary.get("night_charge")), s_body)])
+        if _safe_float(summary.get("discount_amount")) > 0:
+            sum_rows.append([Paragraph("Discount", s_body), Paragraph(f"-{_fmt_rs(summary.get('discount_amount'))}", s_body)])
+        sum_rows.append([Paragraph("<b>Final Estimated Amount</b>", s_bold), Paragraph(f"<b>{_fmt_rs(total_cost)}</b>", s_bold)])
+
+        s_tbl = Table(sum_rows, colWidths=[315, 220], repeatRows=1)
+        s_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), head_bg),
+            ("BACKGROUND", (0, -1), (-1, -1), bg_light),
             ("BOX", (0, 0), (-1, -1), 0.6, border_col),
             ("INNERGRID", (0, 0), (-1, -1), 0.4, border_col),
-            ("TOPPADDING", (0, 0), (-1, -1), 4.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
         ]))
-        story.append(d_tbl)
-        story.append(Spacer(1, 10))
-
-        summary = details.get("summary") or {}
-        if summary:
-            story.append(Paragraph("Package Tariff Totals", s_h2))
-            sum_rows = [
-                [Paragraph("Total Travel Days / Chargeable Days", s_body), Paragraph(f"{summary.get('days_count', len(days))} / {summary.get('chargeable_days', len(days))} day(s)", s_body)],
-                [Paragraph("Total / Included / Extra Distance", s_body), Paragraph(
-                    f"{format_km_precise(summary.get('total_distance_km', total_km))} km / "
-                    f"{format_km_precise(summary.get('included_distance_km'))} km / "
-                    f"{format_km_precise(summary.get('extra_distance_km'))} km",
-                    s_body,
-                )],
-                [Paragraph("Base Rental Total", s_body), Paragraph(_fmt_rs(summary.get("base_rental")), s_body)],
-                [Paragraph("Extra KM Charges Total", s_body), Paragraph(_fmt_rs(summary.get("extra_km_charge")), s_body)],
-            ]
-            if _safe_float(summary.get("fuel_charge")) > 0:
-                sum_rows.append([Paragraph("Fuel Charges Total (Legacy Method 1)", s_body), Paragraph(_fmt_rs(summary.get("fuel_charge")), s_body)])
-            sum_rows.append([Paragraph("Driver Bata Total", s_body), Paragraph(_fmt_rs(summary.get("driver_bata_total")), s_body)])
-            if _safe_float(summary.get("min_day_adjustment")) > 0:
-                adj_label = "Minimum Billing Day Adjustment"
-                if summary.get("min_day_adjustment_detail"):
-                    adj_label += f" ({_esc(summary['min_day_adjustment_detail'])})"
-                sum_rows.append([Paragraph(adj_label, s_body), Paragraph(_fmt_rs(summary.get("min_day_adjustment")), s_body)])
-            if _safe_float(summary.get("additional_charges_total")) > 0:
-                sum_rows.append([Paragraph("Package Additional Charges", s_body), Paragraph(_fmt_rs(summary.get("additional_charges_total")), s_body)])
-            if _safe_float(summary.get("night_charge")) > 0:
-                sum_rows.append([Paragraph("Night Charges", s_body), Paragraph(_fmt_rs(summary.get("night_charge")), s_body)])
-            if _safe_float(summary.get("discount_amount")) > 0:
-                sum_rows.append([Paragraph("Discount", s_body), Paragraph(f"-{_fmt_rs(summary.get('discount_amount'))}", s_body)])
-
-            s_tbl = Table(sum_rows, colWidths=[315, 220])
-            s_tbl.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), bg_light),
-                ("BOX", (0, 0), (-1, -1), 0.6, border_col),
-                ("INNERGRID", (0, 0), (-1, -1), 0.4, border_col),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-            ]))
-            story.append(s_tbl)
+        story.append(s_tbl)
 
     # 4. Grand Total Banner
     story.append(Spacer(1, 12))
@@ -410,9 +325,10 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
 
     lines.extend([
         "------------------------",
+        f"*Trip Type:* {'Multi-Day Tour Package' if is_multiday else 'One-Day Trip'}",
         f"*Trip:* {title}",
         f"*Vehicle:* {vehicle_name}",
-        f"*Total Distance:* {format_km_precise(total_km)} km",
+        f"*Total Coverage KM:* {format_km_precise(total_km)} km",
     ])
     if customer.get("name"):
         lines.append(f"*Customer:* {customer['name']}")
@@ -431,21 +347,14 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
     lines.append("------------------------")
 
     if not is_multiday:
-        legs = details.get("legs") or []
-        if legs:
-            lines.append("*Route Breakdown:*")
-            for idx, leg in enumerate(legs, 1):
-                lines.append(
-                    f"  {idx}. {leg.get('from')} -> {leg.get('to')} "
-                    f"({format_km_precise(leg.get('distance_km'))} km, ~{_safe_float(leg.get('duration_min')):.0f} min)"
-                )
-            lines.append("")
         calc = details.get("calculation") or {}
         if calc:
-            lines.append(f"*Tariff Method:* {calc.get('method_label', 'Day-Rent Method')}")
+            lines.append(f"*Rental Breakdown ({calc.get('method_label', 'Day-Rent Method')}):*")
             lines.append(f"- Chargeable Days: {calc.get('chargeable_days', 1)}")
-            lines.append(f"- Included / Min KM: {format_km_precise(calc.get('included_distance_km'))} km")
-            lines.append(f"- Extra KM: {format_km_precise(calc.get('extra_distance_km'))} km")
+            if _safe_float(calc.get("included_distance_km")) > 0:
+                lines.append(f"- Included / Min KM: {format_km_precise(calc.get('included_distance_km'))} km")
+            if _safe_float(calc.get("extra_distance_km")) > 0:
+                lines.append(f"- Extra KM: {format_km_precise(calc.get('extra_distance_km'))} km")
             lines.append(f"- Base Rental / KM Charge: {_fmt_inr_symbol(calc.get('base_rental'))}")
             if _safe_float(calc.get("extra_km_charge")) > 0:
                 lines.append(f"- Extra KM Charge: {_fmt_inr_symbol(calc.get('extra_km_charge'))}")
@@ -453,45 +362,35 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
                 lines.append(f"- Fuel Charge: {_fmt_inr_symbol(calc.get('fuel_charge'))}")
             lines.append(f"- Driver Bata: {_fmt_inr_symbol(calc.get('driver_bata_total'))}")
             if _safe_float(calc.get("additional_charges_total")) > 0:
-                lines.append(f"- Additional Charges: {_fmt_inr_symbol(calc.get('additional_charges_total'))}")
+                lines.append(f"- Other Applicable Charges: {_fmt_inr_symbol(calc.get('additional_charges_total'))}")
             if _safe_float(calc.get("night_charge")) > 0:
                 lines.append(f"- Night Charge: {_fmt_inr_symbol(calc.get('night_charge'))}")
             if _safe_float(calc.get("discount_amount")) > 0:
                 lines.append(f"- Discount: -{_fmt_inr_symbol(calc.get('discount_amount'))}")
-            if calc.get("formula"):
-                lines.append(f"_Formula: {str(calc['formula']).replace('Rs. ', '₹')}_")
     else:
-        days = details.get("days") or []
-        lines.append("*Day-Wise Itinerary:*")
-        for idx, day in enumerate(days, 1):
-            stops_list = [s.get("name", "") for s in (day.get("stops") or []) if isinstance(s, dict) and s.get("name")]
-            route = " -> ".join(stops_list) if stops_list else (day.get("title") or f"Day {idx}")
-            halt = f" | Halt: {day.get('overnight_halt')}" if day.get("overnight_halt") else ""
-            lines.append(f"*Day {day.get('day_number', idx)}:* {route}{halt}")
-            lines.append(
-                f"   {format_km_precise(day.get('total_distance_km', day.get('actual_km')))} km | "
-                f"{_fmt_inr_symbol(day.get('final_amount', day.get('total_cost')))}"
-            )
-
         summary = details.get("summary") or {}
-        if summary:
-            lines.append("")
-            lines.append("*Package Summary:*")
-            lines.append(f"- Chargeable Days: {summary.get('chargeable_days', len(days))} (travel: {summary.get('days_count', len(days))})")
-            lines.append(f"- Base Rental Total: {_fmt_inr_symbol(summary.get('base_rental'))}")
-            if _safe_float(summary.get("extra_km_charge")) > 0:
-                lines.append(f"- Extra KM Charges: {_fmt_inr_symbol(summary.get('extra_km_charge'))}")
-            if _safe_float(summary.get("fuel_charge")) > 0:
-                lines.append(f"- Fuel Charges: {_fmt_inr_symbol(summary.get('fuel_charge'))}")
-            lines.append(f"- Driver Bata Total: {_fmt_inr_symbol(summary.get('driver_bata_total'))}")
-            if _safe_float(summary.get("min_day_adjustment")) > 0:
-                lines.append(f"- Min Billing Day Adjustment: {_fmt_inr_symbol(summary.get('min_day_adjustment'))}")
-            if _safe_float(summary.get("night_charge")) > 0:
-                lines.append(f"- Night Charges: {_fmt_inr_symbol(summary.get('night_charge'))}")
-            if _safe_float(summary.get("additional_charges_total")) > 0:
-                lines.append(f"- Package Additional Charges: {_fmt_inr_symbol(summary.get('additional_charges_total'))}")
-            if _safe_float(summary.get("discount_amount")) > 0:
-                lines.append(f"- Discount: -{_fmt_inr_symbol(summary.get('discount_amount'))}")
+        days_count = summary.get("days_count") or len(details.get("days") or []) or 1
+        chargeable_days = summary.get("chargeable_days") or days_count
+        lines.append("*Rental Breakdown:*")
+        lines.append(f"- Duration: {days_count} day(s) ({chargeable_days} chargeable)")
+        if _safe_float(summary.get("included_distance_km")) > 0:
+            lines.append(f"- Included / Min KM: {format_km_precise(summary.get('included_distance_km'))} km")
+        if _safe_float(summary.get("extra_distance_km")) > 0:
+            lines.append(f"- Extra KM: {format_km_precise(summary.get('extra_distance_km'))} km")
+        lines.append(f"- Base Rental Total: {_fmt_inr_symbol(summary.get('base_rental'))}")
+        if _safe_float(summary.get("extra_km_charge")) > 0:
+            lines.append(f"- Extra KM Charges: {_fmt_inr_symbol(summary.get('extra_km_charge'))}")
+        if _safe_float(summary.get("fuel_charge")) > 0:
+            lines.append(f"- Fuel Charges: {_fmt_inr_symbol(summary.get('fuel_charge'))}")
+        lines.append(f"- Driver Bata Total: {_fmt_inr_symbol(summary.get('driver_bata_total'))}")
+        if _safe_float(summary.get("min_day_adjustment")) > 0:
+            lines.append(f"- Min Billing Day Adjustment: {_fmt_inr_symbol(summary.get('min_day_adjustment'))}")
+        if _safe_float(summary.get("night_charge")) > 0:
+            lines.append(f"- Night Charges: {_fmt_inr_symbol(summary.get('night_charge'))}")
+        if _safe_float(summary.get("additional_charges_total")) > 0:
+            lines.append(f"- Other Applicable Charges: {_fmt_inr_symbol(summary.get('additional_charges_total'))}")
+        if _safe_float(summary.get("discount_amount")) > 0:
+            lines.append(f"- Discount: -{_fmt_inr_symbol(summary.get('discount_amount'))}")
 
     lines.extend([
         "------------------------",

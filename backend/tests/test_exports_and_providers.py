@@ -15,9 +15,10 @@ from app.core.tariff_engine import calculate_multiday_tour, calculate_trip_tarif
 from app.services.quotation_service import format_whatsapp_quotation
 
 
-def test_whatsapp_oneday_uses_exact_two_decimal_km():
+def test_whatsapp_oneday_shows_only_total_coverage_km():
     calc = calculate_trip_tariff(
-        actual_km=384.96,
+        actual_km=344.96,
+        local_sightseeing_km=40,
         trip_days=1,
         tariff_method="day_rent",
         day_rent=4500,
@@ -29,48 +30,57 @@ def test_whatsapp_oneday_uses_exact_two_decimal_km():
         "title": "Madurai Tour",
         "vehicle_name": "Innova Crysta",
         "is_multiday": False,
-        "total_km": 384.96,
+        "total_km": calc["total_coverage_km"],
         "total_cost": calc["final_amount"],
         "details": {
             "legs": [
-                {"from": "Madurai", "to": "Rameswaram", "distance_km": 172.46, "duration_min": 180},
-                {"from": "Rameswaram", "to": "Madurai", "distance_km": 212.50, "duration_min": 210},
+                {"from": "Madurai", "to": "Rameswaram", "distance_km": 172.46, "duration_min": 180, "source": "LIVE"},
+                {"from": "Rameswaram", "to": "Madurai", "distance_km": 172.50, "duration_min": 210, "source": "MANUAL"},
             ],
             "calculation": calc,
         },
     })
-    assert "172.46 km" in text
+    assert "*Total Coverage KM:* 384.96 km" in text
     assert "84.96 km" in text
-    assert "85.0 km" not in text
     assert "6,969.12" in text
+    assert "172.46" not in text
+    assert "344.96" not in text
+    assert "40.00 km" not in text
+    assert "Route Breakdown" not in text
+    assert "_Formula:" not in text
+    assert "LIVE" not in text
 
 
-def test_whatsapp_multiday_includes_min_day_adjustment_and_pkg_charges():
+def test_whatsapp_multiday_includes_min_day_adjustment_and_hides_internal_details():
     tour = calculate_multiday_tour(
         days_data=[{
             "day_number": 1,
             "title": "Day 1",
-            "actual_km": 200,
+            "actual_km": 180,
+            "local_sightseeing_km": 20,
             "tariff_method": "day_rent",
             "day_rent": 3000,
             "included_km": 250,
             "extra_km_rate": 16,
             "driver_bata": 500,
+            "stops": [{"name": "Madurai"}, {"name": "Rameswaram"}],
         }],
         min_billing_days=2,
         package_additional_charges={"toll": 500, "permit": 250},
     )
+    assert tour["total_coverage_km"] == 200.0
     text = format_whatsapp_quotation({
         "title": "Short Ertiga Tour",
         "vehicle_name": "Maruti Ertiga",
         "is_multiday": True,
-        "total_km": tour["total_distance_km"],
+        "total_km": tour["total_coverage_km"],
         "total_cost": tour["final_amount"],
         "details": {
             "days": tour["days"],
             "summary": {
                 "days_count": tour["days_count"],
                 "chargeable_days": tour["chargeable_days"],
+                "total_coverage_km": tour["total_coverage_km"],
                 "base_rental": tour["base_rental"],
                 "extra_km_charge": tour["extra_km_charge"],
                 "fuel_charge": tour["fuel_charge"],
@@ -80,9 +90,13 @@ def test_whatsapp_multiday_includes_min_day_adjustment_and_pkg_charges():
             },
         },
     })
+    assert "*Total Coverage KM:* 200.00 km" in text
     assert "Min Billing Day Adjustment: ₹3,500.00" in text
-    assert "Package Additional Charges: ₹750.00" in text
+    assert "Other Applicable Charges: ₹750.00" in text
     assert "GRAND TOTAL: ₹7,750.00" in text
+    assert "Madurai -> Rameswaram" not in text
+    assert "180.00" not in text
+    assert "20.00 km" not in text
 
 
 def test_osrm_retries_once_on_timeout_then_succeeds():

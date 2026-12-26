@@ -141,13 +141,14 @@ class TariffConfig(BaseModel):
 
 class OneDayCalculationRequest(TariffConfig):
     actual_km: float = Field(default=0.0, ge=0.0, le=100_000.0)
+    local_sightseeing_km: float = Field(default=0.0, ge=0.0, le=50_000.0)
     trip_days: int = Field(default=1, ge=1, le=365)
     additional_charges: AdditionalCharges = Field(default_factory=AdditionalCharges)
 
-    @field_validator("actual_km")
+    @field_validator("actual_km", "local_sightseeing_km")
     @classmethod
-    def check_km(cls, v: float) -> float:
-        return _ensure_finite(v, "actual_km", 0.0)
+    def check_km(cls, v: float, info) -> float:
+        return _ensure_finite(v, info.field_name, 0.0)
 
 
 class MultiDayEntryRequest(TariffConfig):
@@ -155,12 +156,13 @@ class MultiDayEntryRequest(TariffConfig):
     title: str = Field(default="", max_length=200)
     overnight_halt: str = Field(default="", max_length=120)
     actual_km: float = Field(default=0.0, ge=0.0, le=100_000.0)
+    local_sightseeing_km: float = Field(default=0.0, ge=0.0, le=50_000.0)
     stops: list[RouteStop] = Field(default_factory=list, max_length=40)
 
-    @field_validator("actual_km")
+    @field_validator("actual_km", "local_sightseeing_km")
     @classmethod
-    def check_km(cls, v: float) -> float:
-        return _ensure_finite(v, "actual_km", 0.0)
+    def check_km(cls, v: float, info) -> float:
+        return _ensure_finite(v, info.field_name, 0.0)
 
     @field_validator("title", "overnight_halt")
     @classmethod

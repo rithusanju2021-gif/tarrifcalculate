@@ -93,12 +93,10 @@ export default function MultiDayCalculator() {
     },
     company,
     details: {
-      days: tourTotals.days,
       summary: {
         days_count: tourTotals.days_count,
         chargeable_days: tourTotals.chargeable_days,
-        calculated_distance_km: tourTotals.calculated_distance_km,
-        is_total_distance_overridden: tourTotals.is_total_distance_overridden,
+        total_coverage_km: tourTotals.total_distance_km,
         total_distance_km: tourTotals.total_distance_km,
         included_distance_km: tourTotals.included_distance_km,
         extra_distance_km: tourTotals.extra_distance_km,
@@ -330,9 +328,9 @@ export default function MultiDayCalculator() {
         </button>
       </div>
 
-      {/* Full Itinerary */}
+      {/* Full Itinerary (internal planning view — hidden on print) */}
       {viewItinerary && (
-        <div className="card" style={{ marginBottom: '16px' }}>
+        <div className="card no-print" style={{ marginBottom: '16px' }}>
           <h2 style={{ fontSize: '1.02rem', fontWeight: 800, marginBottom: '10px' }}>Complete Day-Wise Itinerary ({store.days.length} Days)</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {tourTotals.days.map((d, idx) => (
@@ -487,7 +485,7 @@ export default function MultiDayCalculator() {
             </label>
           </div>
 
-          <div className="card">
+          <div className="card no-print">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
               <h3 style={{ fontSize: '0.94rem', fontWeight: 700 }}>Day {store.activeDayIndex + 1} Route Legs</h3>
               <button type="button" className="btn-secondary no-print" style={{ minHeight: '32px', padding: '4px 9px', fontSize: '0.74rem' }} disabled={isCurrentDayCalculating} onClick={() => store.calculateDayDistances(store.activeDayIndex)}>
@@ -601,6 +599,35 @@ export default function MultiDayCalculator() {
             )}
             <div className="card-inset no-print" style={{ marginTop: '10px' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                <label className="label-text" htmlFor={`md-day-sightseeing-${store.activeDayIndex}`} style={{ marginBottom: 0 }}>
+                  Local Sightseeing KM (Manual)
+                </label>
+                <span className="tabular" style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-gold)' }}>
+                  Day Coverage: {formatKm(currentDayCalc?.total_distance_km ?? 0)} km
+                </span>
+              </div>
+              <input
+                id={`md-day-sightseeing-${store.activeDayIndex}`}
+                type="number"
+                min="0"
+                step="0.5"
+                className="input-field tabular"
+                placeholder="0"
+                value={currentDay.local_sightseeing_km ? String(currentDay.local_sightseeing_km) : ''}
+                onChange={(e) => {
+                  const res = store.setDayLocalSightseeingKm(store.activeDayIndex, e.target.value);
+                  setValidationMsg(res && !res.ok ? res.error : '');
+                }}
+              />
+              <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                {currentDay.manualTotalKmOverride != null
+                  ? 'Day Total Distance override is active below (sightseeing KM is kept separately).'
+                  : `Intercity route (${formatKm(currentDay.actual_km || 0)} km) + Local sightseeing (${formatKm(currentDay.local_sightseeing_km || 0)} km) = ${formatKm((Number(currentDay.actual_km) || 0) + (Number(currentDay.local_sightseeing_km) || 0))} km.`}
+              </div>
+            </div>
+
+            <div className="card-inset no-print" style={{ marginTop: '10px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
                 <label className="label-text" htmlFor={`md-day-km-override-${store.activeDayIndex}`} style={{ marginBottom: 0 }}>
                   Day {store.activeDayIndex + 1} Total Distance Override (KM)
                 </label>
@@ -662,15 +689,15 @@ export default function MultiDayCalculator() {
             </div>
 
             {!tourTotals.is_total_distance_overridden && (hasAnyError || store.days.some((d) => (d.legs || []).some((l) => l.needs_recalculation))) && (
-              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+              <div className="alert-bar alert-warn no-print" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
                 <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <span>Some days have unavailable or stale-manual legs. Review flagged days, click Recalc, or override day/package distance before quoting.</span>
               </div>
             )}
             {!store.isCalculating && !tourTotals.is_total_distance_overridden && store.days.some((d) => d.stops.length >= 2) && tourTotals.total_distance_km === 0 && !hasAnyError && (
-              <div className="alert-bar alert-warn" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
+              <div className="alert-bar alert-warn no-print" style={{ fontSize: '0.76rem', marginBottom: '10px' }}>
                 <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span>Total tour distance is currently 0 km. Verify road distance or enter manual KM before quoting.</span>
+                <span>Total tour coverage is currently 0 km. Verify road distance or enter manual KM before quoting.</span>
               </div>
             )}
 
@@ -716,7 +743,7 @@ export default function MultiDayCalculator() {
               </div>
             </div>
 
-            <div className="desktop-only-table data-table-wrap" style={{ marginBottom: '11px' }}>
+            <div className="desktop-only-table data-table-wrap no-print" style={{ marginBottom: '11px' }}>
               <table className="data-table">
                 <thead><tr><th>Day</th><th>Halt</th><th>KM</th><th>Method</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
                 <tbody>
@@ -736,7 +763,7 @@ export default function MultiDayCalculator() {
               </table>
             </div>
 
-            <div className="mobile-only-cards" style={{ marginBottom: '11px' }}>
+            <div className="mobile-only-cards no-print" style={{ marginBottom: '11px' }}>
               {tourTotals.days.map((d, idx) => {
                 const active = idx === store.activeDayIndex;
                 return (
@@ -774,8 +801,14 @@ export default function MultiDayCalculator() {
             </div>
 
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.81rem', marginBottom: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Chargeable Days</span><strong className="tabular">{tourTotals.chargeable_days}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total / Incl. / Extra KM</span><strong className="tabular">{formatKm(tourTotals.total_distance_km)} / {formatKm(tourTotals.included_distance_km)} / {formatKm(tourTotals.extra_distance_km)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Duration / Chargeable Days</span><strong className="tabular">{tourTotals.days_count} Day(s) ({tourTotals.chargeable_days} chargeable)</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total Coverage KM</span><strong className="tabular">{formatKm(tourTotals.total_distance_km)} km</strong></div>
+              {tourTotals.included_distance_km > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Included / Min KM</span><strong className="tabular">{formatKm(tourTotals.included_distance_km)} km</strong></div>
+              )}
+              {tourTotals.extra_distance_km > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM</span><strong className="tabular">{formatKm(tourTotals.extra_distance_km)} km</strong></div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental Total</span><strong className="tabular">₹{formatINR(tourTotals.base_rental)}</strong></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(tourTotals.extra_km_charge)}</strong></div>
               {tourTotals.fuel_charge > 0 && (

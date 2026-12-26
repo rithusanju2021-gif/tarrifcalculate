@@ -17,6 +17,7 @@ router = APIRouter(prefix="/calculator", tags=["Tariff Calculator"])
 async def calculate_oneday(payload: OneDayCalculationRequest) -> dict:
     return calculate_trip_tariff(
         actual_km=payload.actual_km,
+        local_sightseeing_km=payload.local_sightseeing_km,
         trip_days=payload.trip_days,
         min_billing_days=payload.min_billing_days,
         tariff_method=payload.tariff_method,
@@ -44,6 +45,7 @@ async def calculate_oneday(payload: OneDayCalculationRequest) -> dict:
 async def compare_oneday_methods(payload: OneDayCalculationRequest) -> dict:
     methods = compare_tariff_methods(
         actual_km=payload.actual_km,
+        local_sightseeing_km=payload.local_sightseeing_km,
         trip_days=payload.trip_days,
         min_billing_days=payload.min_billing_days,
         trip_type=payload.trip_type,

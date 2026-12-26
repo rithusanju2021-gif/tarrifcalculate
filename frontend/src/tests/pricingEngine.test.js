@@ -105,3 +105,46 @@ test('Combined Methods A-H, prompt Innova 350km example, night/discount & PY par
   assert.equal(md.is_total_distance_overridden, true);
   assert.equal(md.final_amount_paise, 250000);
 });
+
+test('Local Sightseeing KM adds cleanly to One-Day and Multi-Day Total Coverage KM without double counting', () => {
+  const oneDay = calculateTripTariff({
+    actual_km: 220.5,
+    local_sightseeing_km: 45.25,
+    trip_days: 1,
+    tariff_method: 'day_rent',
+    day_rent: 2000,
+    included_km: 250,
+    extra_km_rate: 16,
+    driver_bata: 300,
+  });
+  assert.equal(oneDay.route_distance_km, 220.5);
+  assert.equal(oneDay.local_sightseeing_km, 45.25);
+  assert.equal(oneDay.total_coverage_km, 265.75);
+  assert.equal(oneDay.extra_distance_km, 15.75);
+  // 2000 + (15.75 * 16 = 252) + 300 = 2552.00
+  assert.equal(oneDay.final_amount_paise, 255200);
+
+  const zeroLocal = calculateTripTariff({
+    actual_km: 220.5,
+    local_sightseeing_km: 0,
+    trip_days: 1,
+    tariff_method: 'per_km_flat',
+    km_rate: 10,
+    driver_bata: 200,
+  });
+  assert.equal(zeroLocal.total_coverage_km, 220.5);
+  assert.equal(zeroLocal.final_amount_paise, 240500);
+
+  const md = calculateMultiDayTour(
+    [
+      { day_number: 1, actual_km: 180, local_sightseeing_km: 30, tariff_method: 'per_km_flat', km_rate: 10, driver_bata: 200 },
+      { day_number: 2, actual_km: 150.5, local_sightseeing_km: 49.5, tariff_method: 'per_km_flat', km_rate: 10, driver_bata: 200 },
+    ],
+    1
+  );
+  assert.equal(md.route_distance_km, 330.5);
+  assert.equal(md.local_sightseeing_km, 79.5);
+  assert.equal(md.total_coverage_km, 410);
+  // (210*10+200) + (200*10+200) = 2300 + 2200 = 4500
+  assert.equal(md.final_amount_paise, 450000);
+});

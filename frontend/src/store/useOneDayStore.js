@@ -65,8 +65,17 @@ function loadSession() {
   return null;
 }
 
-// Monotonic request token prevents stale async routing responses overwriting newer edits
+// Monotonic request token + in-flight signature prevents duplicate or stale routing responses
 let oneDayRequestToken = 0;
+let inFlightOneDaySignature = '';
+
+function buildRouteSignature(stops = [], includeReturn = false, manualOverrides = {}) {
+  return JSON.stringify({
+    s: stops.map((st) => [st.id || '', st.name || '', st.lat ?? null, st.lng ?? null]),
+    r: Boolean(includeReturn),
+    m: manualOverrides || {},
+  });
+}
 
 export const D2D_QUICK_ROUTES = [
   { label: 'Madurai → Chennai', tripName: 'Madurai to Chennai', stops: [{ id: 'd2d-mdu', name: 'Madurai', lat: 9.9252, lng: 78.1198 }, { id: 'd2d-maa', name: 'Chennai', lat: 13.0827, lng: 80.2707 }] },
@@ -97,6 +106,7 @@ export const useOneDayStore = create((set, get) => {
     includeReturn: saved?.includeReturn !== undefined ? saved.includeReturn : true,
     manualOverrides: saved?.manualOverrides || {},
     manualTotalKmOverride: saved?.manualTotalKmOverride ?? null,
+    localSightseeingKm: Number(saved?.localSightseeingKm) || 0,
     autoTotalKm: saved?.autoTotalKm || 0,
     legs: saved?.legs || [],
     totalKm: saved?.totalKm || 0,
@@ -125,6 +135,7 @@ export const useOneDayStore = create((set, get) => {
           includeReturn: s.includeReturn,
           manualOverrides: s.manualOverrides,
           manualTotalKmOverride: s.manualTotalKmOverride,
+          localSightseeingKm: s.localSightseeingKm,
           autoTotalKm: s.autoTotalKm,
           legs: s.legs,
           totalKm: s.totalKm,
@@ -193,6 +204,21 @@ export const useOneDayStore = create((set, get) => {
     clearManualTotalKmOverride: () => {
       set({ manualTotalKmOverride: null });
       get().persistState();
+    },
+
+    setLocalSightseeingKm: (val) => {
+      if (val === '' || val === null || val === undefined) {
+        set({ localSightseeingKm: 0 });
+        get().persistState();
+        return { ok: true };
+      }
+      const parsed = parseFloat(val);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        return { ok: false, error: 'Local Sightseeing KM must be a valid non-negative number.' };
+      }
+      set({ localSightseeingKm: Math.round(parsed * 100) / 100 });
+      get().persistState();
+      return { ok: true };
     },
 
     setTariffOverrides: (updates) => {
@@ -306,10 +332,12 @@ export const useOneDayStore = create((set, get) => {
 
     resetRoute: () => {
       oneDayRequestToken += 1;
+      inFlightOneDaySignature = '';
       set({
         stops: [],
         manualOverrides: {},
         manualTotalKmOverride: null,
+        localSightseeingKm: 0,
         autoTotalKm: 0,
         legs: [],
         totalKm: 0,
@@ -502,6 +530,7 @@ export const useOneDayStore = create((set, get) => {
         includeReturn: true,
         manualOverrides: {},
         manualTotalKmOverride: null,
+        localSightseeingKm: 0,
         autoTotalKm: 0,
         legs: [],
         totalKm: 0,
@@ -526,6 +555,7 @@ export const useOneDayStore = create((set, get) => {
         includeReturn: snapshot.includeReturn ?? true,
         manualOverrides: snapshot.manualOverrides || {},
         manualTotalKmOverride: snapshot.manualTotalKmOverride ?? null,
+        localSightseeingKm: Number(snapshot.localSightseeingKm) || 0,
         autoTotalKm: snapshot.autoTotalKm || 0,
         legs: snapshot.legs || [],
         totalKm: snapshot.totalKm || 0,
@@ -557,6 +587,11 @@ export const useOneDayStore = create((set, get) => {
         return;
       }
 
+      const signature = buildRouteSignature(stops, includeReturn, manualOverrides);
+      if (get().isCalculatingDistance && inFlightOneDaySignature === signature) {
+        return;
+      }
+      inFlightOneDaySignature = signature;
       const token = ++oneDayRequestToken;
       const prevLegs = get().legs;
       set({ isCalculatingDistance: true, distanceError: null });
@@ -588,6 +623,7 @@ export const useOneDayStore = create((set, get) => {
           if (token !== oneDayRequestToken) return;
           if (resp.data && Array.isArray(resp.data.legs)) {
             const merged = mergeLegsPreservingValid(prevLegs, resp.data.legs, manualOverrides);
+            inFlightOneDaySignature = '';
             set({
               legs: merged.legs,
               autoTotalKm: merged.autoTotalKm,
@@ -701,6 +737,7 @@ export const useOneDayStore = create((set, get) => {
       }
 
       if (token !== oneDayRequestToken) return;
+      inFlightOneDaySignature = '';
       const merged = mergeLegsPreservingValid(prevLegs, calculatedLegs, manualOverrides);
       set({
         legs: merged.legs,
@@ -716,14 +753,19 @@ export const useOneDayStore = create((set, get) => {
     },
 
     getDistanceSummary: () => {
-      const { autoTotalKm, manualOverrides, totalKm, manualTotalKmOverride, legs } = get();
+      const { autoTotalKm, manualOverrides, totalKm, localSightseeingKm, manualTotalKmOverride, legs } = get();
       const hasTotalOverride =
         manualTotalKmOverride !== null && manualTotalKmOverride !== undefined && manualTotalKmOverride !== '';
-      const finalTariffKm = hasTotalOverride ? Number(manualTotalKmOverride) : Number(totalKm) || 0;
+      const routeKm = Number(totalKm) || 0;
+      const sightseeingKm = Math.max(0, Number(localSightseeingKm) || 0);
+      const combinedKm = Math.round((routeKm + sightseeingKm) * 100) / 100;
+      const finalTariffKm = hasTotalOverride ? Number(manualTotalKmOverride) : combinedKm;
       return {
         autoTotalKm: Number(autoTotalKm) || 0,
         manualLegCount: Object.keys(manualOverrides || {}).length,
-        calculatedTotalKm: Number(totalKm) || 0,
+        calculatedTotalKm: routeKm,
+        localSightseeingKm: sightseeingKm,
+        combinedCoverageKm: combinedKm,
         manualTotalKmOverride: hasTotalOverride ? Number(manualTotalKmOverride) : null,
         finalTariffKm,
         distanceMode: resolveDistanceMode({ legs, manualOverrides, manualTotalKmOverride }),
@@ -733,6 +775,7 @@ export const useOneDayStore = create((set, get) => {
     getCalculation: (vehicleTariff, vehicleName = '') => {
       const {
         totalKm,
+        localSightseeingKm,
         manualTotalKmOverride,
         includeReturn,
         tariffOverrides,
@@ -744,7 +787,9 @@ export const useOneDayStore = create((set, get) => {
       } = get();
       const hasTotalOverride =
         manualTotalKmOverride !== null && manualTotalKmOverride !== undefined && manualTotalKmOverride !== '';
-      const finalKm = hasTotalOverride ? Number(manualTotalKmOverride) : totalKm;
+      const sightseeingKm = hasTotalOverride ? 0 : Math.max(0, Number(localSightseeingKm) || 0);
+      const routeKm = hasTotalOverride ? Number(manualTotalKmOverride) : Number(totalKm) || 0;
+      const finalKm = Math.round((routeKm + sightseeingKm) * 100) / 100;
       const base = vehicleTariff || {};
       const merged = {
         tariff_method: tariffMethodOverride || tariffOverrides?.tariff_method || base.one_day_tariff_method || 'day_rent',
@@ -767,9 +812,12 @@ export const useOneDayStore = create((set, get) => {
       return {
         config: merged,
         finalKm,
+        routeKm,
+        localSightseeingKm: sightseeingKm,
         isTotalOverridden: hasTotalOverride,
         result: calculateTripTariff({
-          actual_km: finalKm,
+          actual_km: routeKm,
+          local_sightseeing_km: sightseeingKm,
           trip_days: 1,
           ...merged,
           additional_charges: additionalCharges,

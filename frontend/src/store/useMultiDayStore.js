@@ -31,6 +31,7 @@ const INITIAL_DAYS = [
     ],
     manualOverrides: {},
     manualTotalKmOverride: null,
+    local_sightseeing_km: 0,
     includeReturn: false,
     legs: [],
     actual_km: 0,
@@ -54,6 +55,7 @@ const INITIAL_DAYS = [
     ],
     manualOverrides: {},
     manualTotalKmOverride: null,
+    local_sightseeing_km: 0,
     includeReturn: false,
     legs: [],
     actual_km: 0,
@@ -77,6 +79,7 @@ const INITIAL_DAYS = [
     ],
     manualOverrides: {},
     manualTotalKmOverride: null,
+    local_sightseeing_km: 0,
     includeReturn: false,
     legs: [],
     actual_km: 0,
@@ -121,6 +124,15 @@ function loadSession() {
 }
 
 const dayRequestTokens = {};
+const dayInFlightSignatures = {};
+
+function buildDayRouteSignature(day) {
+  return JSON.stringify({
+    s: (day?.stops || []).map((st) => [st.id || '', st.name || '', st.lat ?? null, st.lng ?? null]),
+    r: Boolean(day?.includeReturn),
+    m: day?.manualOverrides || {},
+  });
+}
 
 export const useMultiDayStore = create((set, get) => {
   const saved = loadSession();
@@ -215,6 +227,23 @@ export const useMultiDayStore = create((set, get) => {
       }
       const updated = get().days.map((d, i) =>
         i === dayIndex ? { ...d, manualTotalKmOverride: nextVal } : d
+      );
+      set({ days: updated });
+      get().persistState();
+      return { ok: true };
+    },
+
+    setDayLocalSightseeingKm: (dayIndex, val) => {
+      let nextVal = 0;
+      if (val !== '' && val !== null && val !== undefined) {
+        const parsed = parseFloat(val);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          return { ok: false, error: `Day ${dayIndex + 1} Local Sightseeing KM must be a valid non-negative number.` };
+        }
+        nextVal = Math.round(parsed * 100) / 100;
+      }
+      const updated = get().days.map((d, i) =>
+        i === dayIndex ? { ...d, local_sightseeing_km: nextVal } : d
       );
       set({ days: updated });
       get().persistState();
@@ -689,6 +718,11 @@ export const useMultiDayStore = create((set, get) => {
         return;
       }
 
+      const signature = buildDayRouteSignature(day);
+      if (get().calculatingDayIds?.[day.id] && dayInFlightSignatures[day.id] === signature) {
+        return;
+      }
+      dayInFlightSignatures[day.id] = signature;
       const token = (dayRequestTokens[day.id] || 0) + 1;
       dayRequestTokens[day.id] = token;
       const prevLegs = day.legs || [];
@@ -715,6 +749,7 @@ export const useMultiDayStore = create((set, get) => {
 
       const applyMerged = (rawLegs) => {
         if (dayRequestTokens[day.id] !== token) return;
+        delete dayInFlightSignatures[day.id];
         const merged = mergeLegsPreservingValid(prevLegs, rawLegs, day.manualOverrides || {});
         const errText = buildDayError(merged.failedCount, merged.preservedCount, merged.needsRecalcCount);
         set((state) => {
@@ -808,11 +843,13 @@ export const useMultiDayStore = create((set, get) => {
           day.manualTotalKmOverride !== null &&
           day.manualTotalKmOverride !== undefined &&
           day.manualTotalKmOverride !== '';
-        const finalDayKm = hasDayOverride ? Number(day.manualTotalKmOverride) : day.actual_km;
+        const routeKm = Number(day.actual_km) || 0;
+        const sightseeingKm = hasDayOverride ? 0 : Math.max(0, Number(day.local_sightseeing_km) || 0);
         return {
           ...day,
-          calculated_km: day.actual_km,
-          actual_km: finalDayKm,
+          calculated_km: routeKm,
+          actual_km: hasDayOverride ? Number(day.manualTotalKmOverride) : routeKm,
+          local_sightseeing_km: sightseeingKm,
           is_day_km_overridden: hasDayOverride,
           tariff_method: day.tariffMethodOverride || ov.tariff_method || base.multi_day_tariff_method || 'per_km',
           day_rent: ov.day_rent ?? base.day_rent ?? 0,

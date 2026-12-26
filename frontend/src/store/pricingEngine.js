@@ -136,6 +136,7 @@ export function validateTariffInputs(data = {}) {
   const errors = [];
   const checks = [
     ['actual_km', 'Total KM'],
+    ['local_sightseeing_km', 'Local Sightseeing KM'],
     ['day_rent', 'Daily Rental'],
     ['included_km', 'Included KM'],
     ['extra_km_rate', 'Extra KM Rate'],
@@ -213,6 +214,7 @@ function resolveKmRatePaise(tripType, baseRateP, oneWayKmRate, roundTripKmRate) 
 
 export function calculateTripTariff({
   actual_km = 0,
+  local_sightseeing_km = 0,
   trip_days = 1,
   min_billing_days = 1,
   tariff_method = 'day_rent',
@@ -233,7 +235,9 @@ export function calculateTripTariff({
   additional_charges = null,
   vehicle_name = '',
 }) {
-  const kmP = parseToScaledBigInt(actual_km, '0', 2);
+  const routeKmP = parseToScaledBigInt(actual_km, '0', 2);
+  const sightseeingKmP = parseToScaledBigInt(local_sightseeing_km, '0', 2);
+  const kmP = routeKmP + sightseeingKmP;
   const tDaysInt = Math.max(1, Number.isFinite(Number(trip_days)) ? Math.floor(Math.max(1, Number(trip_days))) : 1);
   const minDaysInt = Math.max(1, Number.isFinite(Number(min_billing_days)) ? Math.floor(Math.max(1, Number(min_billing_days))) : 1);
   const chargeableDays = Math.max(tDaysInt, minDaysInt);
@@ -469,6 +473,9 @@ export function calculateTripTariff({
     trip_days: tDaysInt,
     min_billing_days: minDaysInt,
     chargeable_days: chargeableDays,
+    route_distance_km: paiseToNumber(routeKmP),
+    local_sightseeing_km: paiseToNumber(sightseeingKmP),
+    total_coverage_km: paiseToNumber(kmP),
     total_distance_km: paiseToNumber(kmP),
     included_distance_km: paiseToNumber(includedDistP),
     min_billable_distance_km: paiseToNumber(minBillableDistP),
@@ -536,6 +543,8 @@ export function calculateMultiDayTour(
   packageDiscount = 0,
   packageTotalKmOverride = null
 ) {
+  let totalRouteKmP = 0n;
+  let totalSightseeingKmP = 0n;
   let totalKmP = 0n;
   let totalIncP = 0n;
   let totalExtraP = 0n;
@@ -550,6 +559,7 @@ export function calculateMultiDayTour(
   const calculatedDays = daysData.map((day, idx) => {
     const calc = calculateTripTariff({
       actual_km: day.actual_km,
+      local_sightseeing_km: day.local_sightseeing_km ?? 0,
       trip_days: 1,
       min_billing_days: 1,
       tariff_method: day.tariff_method || 'day_rent',
@@ -569,6 +579,8 @@ export function calculateMultiDayTour(
       vehicle_name: day.vehicle_name || '',
     });
 
+    totalRouteKmP += parseToScaledBigInt(calc.route_distance_km, '0', 2);
+    totalSightseeingKmP += parseToScaledBigInt(calc.local_sightseeing_km, '0', 2);
     totalKmP += parseToScaledBigInt(calc.total_distance_km, '0', 2);
     totalIncP += parseToScaledBigInt(calc.included_distance_km, '0', 2);
     totalExtraP += parseToScaledBigInt(calc.extra_distance_km, '0', 2);
@@ -629,6 +641,9 @@ export function calculateMultiDayTour(
     min_day_adjustment_paise: Number(minDayAdjP),
     min_day_adjustment_detail: minDayAdjDetail,
     calculated_distance_km: paiseToNumber(totalKmP),
+    route_distance_km: paiseToNumber(totalRouteKmP),
+    local_sightseeing_km: paiseToNumber(totalSightseeingKmP),
+    total_coverage_km: paiseToNumber(displayKmP),
     is_total_distance_overridden: hasOverride,
     total_distance_km: paiseToNumber(displayKmP),
     included_distance_km: paiseToNumber(totalIncP),

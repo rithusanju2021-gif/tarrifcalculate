@@ -71,11 +71,21 @@ export async function suggestOptimizedOrder(stops, includeReturn = true) {
 let lastDirectOsrmCall = 0;
 
 export async function directOsrmRoadDistance(lat1, lng1, lat2, lng2) {
-  if (Math.abs(lat1 - lat2) < 0.0001 && Math.abs(lng1 - lng2) < 0.0001) {
+  const aLat = Number(lat1);
+  const aLng = Number(lng1);
+  const bLat = Number(lat2);
+  const bLng = Number(lng2);
+  if (
+    !Number.isFinite(aLat) || !Number.isFinite(aLng) || !Number.isFinite(bLat) || !Number.isFinite(bLng) ||
+    Math.abs(aLat) > 90 || Math.abs(bLat) > 90 || Math.abs(aLng) > 180 || Math.abs(bLng) > 180
+  ) {
+    return null;
+  }
+  if (Math.abs(aLat - bLat) < 0.0001 && Math.abs(aLng - bLng) < 0.0001) {
     return { distance_km: 0, duration_min: 0, source: 'LIVE', success: true };
   }
 
-  const key = `${roundCoord(lat1)},${roundCoord(lng1)}->${roundCoord(lat2)},${roundCoord(lng2)}`;
+  const key = `${roundCoord(aLat)},${roundCoord(aLng)}->${roundCoord(bLat)},${roundCoord(bLng)}`;
   const cached = clientRouteCache.get(key);
   if (cached && Date.now() < cached.expiresAt) {
     return { ...cached.value, source: 'CACHED' };
