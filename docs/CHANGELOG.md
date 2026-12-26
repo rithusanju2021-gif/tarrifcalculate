@@ -1,5 +1,28 @@
 # Changelog — RTTTarrif
 
+## User-Driven Clean Slate, Flexible Two-Method Engine & `activeDayId` Fix — 2026-12-26 (Package `APP_VERSION` kept at `3.2.0`)
+
+### Added
+- **Zero predefined data in the UI:** Removed `DEFAULT_VEHICLES` auto-load (`useVehicleStore` `rtt_vehicles_v3`), One-Day presets (`MADURAI_RAMESWARAM_PRESET`, `CHENNAI_HERITAGE_PRESET`, `D2D_QUICK_ROUTES`; `rtt_oneday_session_v3`), Multi-Day `INITIAL_DAYS` (`rtt_multiday_session_v3`), and `LocationInput` local catalog/quick chips. Backend catalog (`destinations.py`, `/api/vehicles/defaults`) remains strictly for API backward compatibility.
+- **Configurable `included_km_scope` (`"per_day"` | `"per_trip"`), `bata_days` (`0 = none`), per-day `trip_days` (rental days per segment), optional per-day `vehicleNameOverride`, and dynamic `custom_expenses[]`** across Python (`Decimal`), JS (`BigInt` paise), `TariffPanel`, calculators, Quotation Preview, ReportLab PDF, `jsPDF` fallback, and WhatsApp exports.
+- **`rent_charge_total` & `distance_charge_total` split** plus `total_segment_days` and `custom_expenses_total` in multi-day summaries (invariant: `rent_charge_total_paise + distance_charge_total_paise == base_rental_paise`).
+- **6 new `parity_cases.json` scenarios** (zero `bata_days`, mismatched `bata_days`, `per_trip` vs `per_day` included KM, `custom_expenses`, mixed segment days with `trip_days = 2`, empty `days = []`).
+
+### Fixed
+- **Critical Multi-Day day selection & Delete Day 1 bug:** Rebuilt `useMultiDayStore` and `MultiDayCalculator` strictly around stable unique UUID **`activeDayId`** (removed `activeDayIndex` and array-index React keys). Deleting Day 1, any middle day, or the final remaining day now works reliably, cancels in-flight distance requests on deleted days, keeps `activeDayId` pinned to the user's edited day when another day is removed, and returns to a clean `0-day` empty state with `Add Day 1`.
+- Fixed `min_billing_days` comparison in `engine.py` & `pricingEngine.js` to compare against `total_segment_days` (preventing double-charging on multi-day segments) and return `chargeable_days = 0` when `days = []`.
+- Fixed `bata_explanation` text inside `km_wise` / `day_rent_fuel` to display `effective_bata_days` instead of `chargeable_days`.
+- Included `vehicle_name` on multi-day output entries in `engine.py` so day-wise vehicle overrides carry through PDF/WhatsApp exports.
+- Fixed typo in `useOneDayStore.js` direct OSRM error branch (`to: pair.to.name`) and updated `Sidebar.jsx` subtitle (`Custom Tour Packages`).
+- Aligned export/preview labels consistently to `KM-Based` and `Day-Rent` across `quotation_service.py`, `exportService.js`, and `QuotationPreviewModal.jsx`.
+
+### Verified
+- `scripts/verify-all.ps1`: **36 backend pytest passed**, **28 frontend Node tests passed**, **0 oxlint warnings/errors** (`48` files), clean Vite build (`814ms`), **`102 === 102`** catalog parity, **`DIST_CHECK_OK`**.
+- Headless Chrome E2E (`verify_v5_e2e.mjs`): **ALL_V5_E2E_PASSED** (clean-slate `0 / 0` vehicles & `0` days, One-Day stop CRUD & `per_trip`/`per_day`/`bata_days=0`/custom expenses, Multi-Day 4-day mix + Delete Day 1 + Delete Day 3 + add Day + cross-day check + delete all to `0`, Preview modal logo OK, overflow `320/320`, `375/375`, `768/761`, `1366/1359`, `consoleErrors: []`, `pageErrors: []`).
+- Visual PDF checks: `v5_oneday_1page.pdf` (`1` page, `Rs. 9,710.00`), `v5_multiday_mixed.pdf` (`2` balanced pages, `Rs. 44,510.00`), `v5_chrome_print_multiday.pdf` (`1` A4 page, zero blank trailing Page 2, `₹11,860.00`).
+
+---
+
 ## Two-Method Tariff, PDF Pagination & Documentation Update — 2026-12-26 (Package `APP_VERSION` kept at `3.2.0`)
 
 ### Added

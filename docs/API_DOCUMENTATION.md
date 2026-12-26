@@ -20,7 +20,7 @@ Common status codes: `400`, `413` (`PAYLOAD_TOO_LARGE` > `128 KB`), `422` (Pydan
 Exempt from rate limiting. Returns `status`, `service`, `version`, `environment`, `database: "none (stateless)"`, `routing_provider`, `routing_status`, `geocoding_provider`, `server_pdf_available`, `cache` stats, and UTC `timestamp`.
 
 ### 2. Default Vehicle Fleet — `GET /api/vehicles/defaults`
-Returns the 8 starter vehicles (read-only defaults; editable fleet state lives in browser `localStorage`). Defaults use `one_day_tariff_method: "day_rent_fuel"` and `multi_day_tariff_method: "km_wise"`.
+Returns the 8 starter vehicles for backward API compatibility (read-only defaults; **the UI starts with 0 predefined vehicles** and stores user-created vehicles in browser `localStorage`). Defaults use `one_day_tariff_method: "day_rent_fuel"` and `multi_day_tariff_method: "km_wise"`.
 
 ### 3. Location Search — `GET /api/routing/geocode`
 Query params: `q` (`<= 160`), `mode` (`autocomplete` | `search`), `limit` (`1..20`).
@@ -42,18 +42,20 @@ Body: `{ "stops": [...], "include_return": true }` (`3..15` stops with valid coo
 
 ### 7. One-Day Tariff — `POST /api/calculator/oneday`
 Accepts `TariffConfig` + `actual_km`, `local_sightseeing_km`, `trip_days` (`1..365`), `additional_charges`.
-- Primary methods: `km_wise` and `day_rent_fuel` *(also accepts legacy `day_rent`, `per_km`, `per_km_flat`, `fixed_daily`, `hybrid`, `legacy_fuel`, `custom`)*.
-- Driver batta fields: `driver_bata_mode` (`"daily"` | `"total"`, default `"daily"`), `driver_bata`, `manual_driver_bata_total` (mutually exclusive).
-- `additional_charges`: `{ toll, parking, permit, additional, other, other_label }`.
-- Returns rupee floats, exact integer `*_paise` fields, `route_distance_km`, `local_sightseeing_km`, `total_coverage_km`, `driver_bata_mode`, `formula`, and `explanation_lines`.
+- Primary methods: `km_wise` and `day_rent` *(also accepts legacy `day_rent_fuel`, `per_km`, `per_km_flat`, `fixed_daily`, `hybrid`, `legacy_fuel`, `custom`)*.
+- Included KM scope (`day_rent` / `hybrid`): `included_km_scope` (`"per_day"` | `"per_trip"`, default `"per_day"`).
+- Driver batta fields: `driver_bata_mode` (`"daily"` | `"total"`, default `"daily"`), `driver_bata`, `bata_days` (`0..365`, optional; defaults to `chargeable_days`), `manual_driver_bata_total` (mutually exclusive).
+- `additional_charges`: `{ toll, parking, permit, additional, other, other_label, custom_expenses: [{ id, label, amount }] }` (`<= 30` custom items).
+- Returns rupee floats, exact integer `*_paise` fields, `route_distance_km`, `local_sightseeing_km`, `total_coverage_km`, `included_distance_km`, `included_km_scope`, `extra_distance_km`, `extra_km_charge`, `bata_days`, `driver_bata_mode`, `formula`, and `explanation_lines`.
 
 ### 8. Compare Methods — `POST /api/calculator/compare`
-Accepts the same payload as `/api/calculator/oneday` and returns `{ "methods": [...] }` across all **9** supported methods (`km_wise`, `day_rent_fuel`, plus 7 legacy modes).
+Accepts the same payload as `/api/calculator/oneday` (including `included_km_scope` and `bata_days`) and returns `{ "methods": [...] }` across all **9** supported methods (`km_wise`, `day_rent`, `day_rent_fuel`, plus 6 legacy modes).
 
 ### 9. Multi-Day Tariff — `POST /api/calculator/multiday`
-Accepts `days` (`1..90` `MultiDayEntryRequest` items — each supporting independent `tariff_method`, `driver_bata_mode`, `manual_driver_bata_total`, `local_sightseeing_km`, typed `stops` `<= 40`, and per-day `additional_charges`), `min_billing_days`, `package_additional_charges`, `package_night_charge`, `package_discount`, and optional `package_total_km_override`.
+Accepts `days` (`0..90` `MultiDayEntryRequest` items — each supporting independent `trip_days`, `bata_days`, `included_km_scope`, `tariff_method`, `driver_bata_mode`, `manual_driver_bata_total`, `local_sightseeing_km`, optional `vehicle_name`, typed `stops` `<= 40`, and per-day `additional_charges` with `custom_expenses[]`), `min_billing_days`, `package_additional_charges`, `package_night_charge`, `package_discount`, and optional `package_total_km_override`.
+- `min_billing_days` compares against `total_segment_days` (sum of each item's `trip_days`); when `days = []`, `chargeable_days` and `total_segment_days` are `0`.
 - Package invariant: `final_amount_paise == max(0, sum(days.final_amount_paise) + min_day_adjustment_paise + additional_charges_total_paise + package_night_charge_paise - package_discount_paise)`.
-- Combined non-overlapping component totals returned alongside `additional_charges_total` (package-only): `toll_total`, `parking_total`, `permit_total`, `additional_fee_total`, `other_total`, `day_additional_charges_total`, `combined_additional_charges_total`.
+- Combined non-overlapping component totals returned alongside `additional_charges_total` (package-only): `rent_charge_total`, `distance_charge_total` (`rent + distance == base_rental`), `toll_total`, `parking_total`, `permit_total`, `additional_fee_total`, `other_total`, `custom_expenses_total`, `day_additional_charges_total`, `combined_additional_charges_total`.
 
 ### 10. PDF Quotation — `POST /api/exports/pdf`
 Generates downloadable A4 ReportLab PDF (`application/pdf`, `Content-Disposition: attachment; filename="RTT_<safe>.pdf"`). Renders centered logo (`Centered Rithish Tours Logo.png`, repeated on Pages 2+), customer/trip/vehicle overview, One-Day route or Multi-Day day-wise `KeepTogether` itinerary/tariff cards (`details.days`), complete expense summary, Grand Total banner, Notes, and Terms. `details` JSON capped at `96 KB`; returns `501` if `reportlab` is omitted. See [`PDF_GENERATION.md`](PDF_GENERATION.md).

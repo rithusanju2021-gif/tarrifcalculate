@@ -25,18 +25,18 @@ Every quotation includes:
 - Centered official logo, company name (`Rithish Tours & Travels`), tagline, and contact info.
 - Quotation title, tour type (`One-Day Trip` / `Multi-Day Tour Package`), generated timestamp.
 - Customer details, travel dates, passengers, pickup point, and vehicle details.
-- **One-Day trips:** Itinerary route + complete breakdown (Method, Days, Total Distance, Vehicle Rent or KM Charges, Fuel Charges, Driver Batta with Daily/Manual Total indicator, Toll, Parking, Permit if > 0, Additional Expenses, Other Expenses, Night/Discount if > 0, Overall Trip Total).
-- **Multi-Day tours:** Day-wise itinerary and tariff cards (day badge, title, route sequence, overnight halt, method tag, distance, itemized day expenses, Day Total) followed by the **Complete Expense Breakdown Summary** (`other_label` collapses to `Other Expenses` when day/package labels differ).
+- **One-Day trips:** Itinerary route + complete breakdown (Method `KM-Based` / `Day-Rent`, Days, Total Distance, Distance Charges or Base Rent, Included KM + scope / Extra KM / Extra KM Charges for `day_rent`, Fuel Charges if applicable, Driver Batta with `bata_days` or Manual Total indicator, Toll, Parking, Permit if > 0, Additional Expenses, Other Expenses, itemized `custom_expenses[]`, Night/Discount if > 0, Overall Trip Total).
+- **Multi-Day tours:** Day-wise itinerary and tariff cards (day badge, title, optional per-day vehicle override, route sequence, overnight halt, method tag, segment days, distance, Base Rent / Included+Extra KM or Distance Charges, Driver Batta with `bata_days`/Manual Total, itemized day + custom expenses, Day Total) followed by the **Complete Expense Breakdown Summary** splitting `Base Rental Charges` and `Distance Charges (KM-Based)`, plus `Included KM`, `Extra KM`, `Extra KM Charges`, `Custom Expenses`, `Driver Batta Total`, standard expenses (`other_label` collapses to `Other Expenses` when day/package labels differ), and Grand Total.
 - **GRAND TOTAL QUOTATION** banner, Trip Notes, Terms & Conditions, and Contact line.
 
 ---
 
 ## 3. Root Causes Fixed for Page 1 → Page 2 Gaps & Orphan Pages
 1. **Excessive ReportLab top margin + spacer:** Replaced `topMargin=56` + `Spacer(1, 44)` (`100pt` void) with `topMargin=52` and no extra spacer; artwork sits inside the top margin band.
-2. **Orphaned Multi-Day Grand Total banner:** Tightened ReportLab day-card padding (`2.2pt`) and wrapped `Complete Expense Breakdown Summary` + `GRAND TOTAL` banner + Notes + Terms in a single `KeepTogether` (for notes `<= 900` chars). On a verified 10-day mixed tour, all 10 days + Summary + Grand Total fit cleanly onto **3 balanced pages** (Days 1–4, Days 5–9, Day 10 + Summary + Grand Total).
+2. **Orphaned Multi-Day Grand Total banner:** Tightened ReportLab day-card padding (`2.2pt`) and wrapped `Complete Expense Breakdown Summary` + `GRAND TOTAL` banner + Notes + Terms in a single `KeepTogether` (for notes `<= 900` chars). On a verified 9-segment mixed tour (`v5_multiday_mixed.pdf`), Days 1–5 fill Page 1 and Days 6–9 + Summary + Grand Total fit cleanly onto **2 balanced pages** (`Rs. 44,510.00`).
 3. **`break-inside: avoid` on outer cards in `@media print`:** Removed from `.card` / `.card-highlight`; applied strictly to `.print-day-block`, `tr`, and `.print-grand-total` (wrapped only around the compact Grand Total banner + Terms, never the entire summary card).
 4. **Duplicate hidden tables printing:** Scoped `.desktop-only-table` to `.desktop-only-table:not(.no-print)` inside `@media print` so internal planning tables stay hidden.
-5. **Blank trailing Page 2 in Chrome Print:** Added `min-height: 0 !important; height: auto !important; display: block !important; overflow: visible !important;` on `html, body, #root, .app-container, .main-content` inside `@media print` and removed trailing `margin-bottom` on `.grid-2col-calc > div`. Verified 4-day tour prints cleanly as **`page_count="1"`**.
+5. **Blank trailing Page 2 in Chrome Print:** Added `min-height: 0 !important; height: auto !important; display: block !important; overflow: visible !important;` on `html, body, #root, .app-container, .main-content` inside `@media print` and removed trailing `margin-bottom` on `.grid-2col-calc > div`. Verified 3-segment mixed tour (`v5_chrome_print_multiday.pdf`) prints cleanly as **`page_count="1"`** (`₹11,860.00`).
 
 ---
 

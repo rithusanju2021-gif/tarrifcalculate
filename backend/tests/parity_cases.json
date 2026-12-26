@@ -74,6 +74,31 @@
       "name": "urbania_high_rate_indian_grouping",
       "input": { "actual_km": 1200, "trip_days": 3, "min_billing_days": 3, "tariff_method": "day_rent", "day_rent": 7500, "included_km": 300, "extra_km_rate": 34, "driver_bata": 900, "additional_charges": { "permit": 2500, "toll": 1200 } },
       "expected_paise": { "base_rental": 2250000, "extra_km_charge": 1020000, "driver_bata_total": 270000, "additional_charges_total": 370000, "final_amount": 3910000 }
+    },
+    {
+      "name": "km_wise_zero_bata_days_with_custom_expenses",
+      "input": { "actual_km": 150, "trip_days": 1, "tariff_method": "km_wise", "km_rate": 16, "driver_bata": 500, "bata_days": 0, "additional_charges": { "custom_expenses": [{ "label": "Guide", "amount": 500 }, { "label": "Boat", "amount": 250.5 }] } },
+      "expected_paise": { "base_rental": 240000, "driver_bata_total": 0, "additional_charges_total": 75050, "final_amount": 315050 }
+    },
+    {
+      "name": "km_wise_custom_bata_days_mismatch",
+      "input": { "actual_km": 200, "trip_days": 1, "tariff_method": "km_wise", "km_rate": 14.5, "driver_bata": 450, "bata_days": 3 },
+      "expected_paise": { "base_rental": 290000, "driver_bata_total": 135000, "final_amount": 425000 }
+    },
+    {
+      "name": "day_rent_per_trip_scope_no_extra",
+      "input": { "actual_km": 480, "trip_days": 2, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 500, "included_km_scope": "per_trip", "extra_km_rate": 18, "driver_bata": 500 },
+      "expected_paise": { "base_rental": 600000, "extra_km_charge": 0, "driver_bata_total": 100000, "final_amount": 700000 }
+    },
+    {
+      "name": "day_rent_per_trip_scope_with_extra_and_custom_exp",
+      "input": { "actual_km": 620, "trip_days": 2, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 500, "included_km_scope": "per_trip", "extra_km_rate": 18, "driver_bata": 500, "bata_days": 2, "additional_charges": { "custom_expenses": [{ "label": "Forest Pass", "amount": 350 }] } },
+      "expected_paise": { "base_rental": 600000, "extra_km_charge": 216000, "driver_bata_total": 100000, "additional_charges_total": 35000, "final_amount": 951000 }
+    },
+    {
+      "name": "day_rent_per_day_scope_2days",
+      "input": { "actual_km": 620, "trip_days": 2, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 250, "included_km_scope": "per_day", "extra_km_rate": 18, "driver_bata": 500, "bata_days": 1 },
+      "expected_paise": { "base_rental": 600000, "extra_km_charge": 216000, "driver_bata_total": 50000, "final_amount": 866000 }
     }
   ],
   "multi_day_cases": [
@@ -108,6 +133,23 @@
       "min_billing_days": 2,
       "package_additional_charges": {},
       "expected_final_paise": 700000
+    },
+    {
+      "name": "mixed_segment_days_per_trip_custom_expenses",
+      "days": [
+        { "day_number": 1, "trip_days": 2, "actual_km": 620, "tariff_method": "day_rent", "day_rent": 3000, "included_km": 500, "included_km_scope": "per_trip", "extra_km_rate": 18, "driver_bata": 500, "bata_days": 2, "additional_charges": { "toll": 200, "custom_expenses": [{ "label": "Entry", "amount": 150 }] } },
+        { "day_number": 2, "trip_days": 1, "actual_km": 180, "tariff_method": "km_wise", "km_rate": 15, "driver_bata": 400, "bata_days": 0, "additional_charges": { "parking": 80 } }
+      ],
+      "min_billing_days": 3,
+      "package_additional_charges": { "custom_expenses": [{ "label": "Driver Room", "amount": 600 }] },
+      "expected_final_paise": 1289000
+    },
+    {
+      "name": "empty_days_with_no_charges",
+      "days": [],
+      "min_billing_days": 1,
+      "package_additional_charges": {},
+      "expected_final_paise": 0
     }
   ]
 }

@@ -4,14 +4,15 @@ Responsive React 19 + Vite 8 + Zustand SPA (`version: 3.2.0`) configured for **V
 
 ## Architecture & Responsibilities
 - **Route-level code splitting (`src/App.jsx`):** `DashboardPage` loads eagerly; `OneDayTripPage`, `MultiDayTourPage`, `VehiclesPage`, `TariffSettingsPage`, `SessionHistoryPage`, and `jspdf` (`398.76 kB`) load lazily on demand.
-- **Current Vite production bundle sizes:** `index` `85.23 kB` (`21.81 kB` gzip), `OneDayTripPage` `35.79 kB`, `MultiDayTourPage` `44.68 kB`, `VehiclesPage` `19.28 kB`, `QuotationPreviewModal` `53.03 kB`, `index.css` `13.34 kB`.
+- **Current Vite production bundle sizes:** `index` `156.92 kB` (`46.10 kB` gzip), `OneDayTripPage` `32.74 kB`, `MultiDayTourPage` `44.59 kB`, `VehiclesPage` `18.40 kB`, `QuotationPreviewModal` `43.81 kB`, `index.css` `13.34 kB`.
 - **Tariff Engine (`src/store/pricingEngine.js`):** Exact `BigInt` integer-paise arithmetic (`ROUND_HALF_UP`) matching the Python `Decimal` backend bit-for-bit.
-- **Two-Method UI Workflow (`TariffPanel.jsx`, `OneDayCalculator.jsx`, `MultiDayCalculator.jsx`, `VehicleManager.jsx`):**
-  - Only **KM-Wise** (`km_wise`) and **Day-Rent** (`day_rent_fuel`, with Fuel/KM) appear in UI selectors and comparisons; older saved configs normalize automatically via `normalizeToTwoMethods()`.
-  - Editable **Number of Days** (One-Day), mutually exclusive **Driver Batta Mode** (`Per Day` vs `Manual Total`), and expense fields (`additional`, `toll`, `parking`, `permit` backend-compatible, `other` + `other_label`).
-  - **Multi-Day mixing:** Independent method, rates, batta mode, and individual expenses per day, plus **`Apply This Method & Rates to All Days`** (preserves each day's stops, routes, overrides, halt, and per-day expenses). Overall trip-level expenses are tracked separately in the package summary.
+- **100% User-Driven, Two-Method UI Workflow (`TariffPanel.jsx`, `OneDayCalculator.jsx`, `MultiDayCalculator.jsx`, `VehicleManager.jsx`):**
+  - Starts completely blank on fresh load: `0` predefined vehicles (`rtt_vehicles_v3`), `0` One-Day stops/presets (`rtt_oneday_session_v3`), `0` Multi-Day days (`rtt_multiday_session_v3`), and zero quick-chip location presets.
+  - Only **Kilometer-Based** (`km_wise`) and **Day-Rent-Based** (`day_rent`, configurable `per_day` / `per_trip` included KM) appear in UI selectors and comparisons; older saved configs normalize automatically via `normalizeToTwoMethods()`.
+  - Editable **Rental Days**, **Driver Batta Days** (`0 = none`), mutually exclusive **Driver Batta Mode** (`Per Day × Days` vs `Manual Total`), standard expense fields, and dynamic **`+ Add Expense` (`custom_expenses[]`)**.
+  - **Stable `activeDayId` Multi-Day mixing:** All day tabs, edits, duplicates, reorders, and deletes are keyed strictly by UUID (`activeDayId`). Supports deleting **Day 1**, any middle day, or the final remaining day (returning to the empty `Add Day 1` state). Each day has independent method, rates, `included_km_scope`, `trip_days`, `bata_days`, optional `vehicleNameOverride`, and expenses, plus **`Apply This Method & Rates to All Days`**.
 - **Dynamic Global Locations & Manual Distances (`LocationInput.jsx`, `useOneDayStore.js`, `useMultiDayStore.js`, `src/utils/itinerary.js`):**
-  - Accepts any city, town, or landmark manually or via global OSM Nominatim search (no hardcoded country lock).
+  - Accepts any city, town, or landmark manually (`Add`) or via live global OSM Nominatim search (`Search OSM`) with no predefined lists or country lock.
   - Supports 12+ stops, stop editing (marks touching manual legs `NEEDS_RECALCULATION` without deleting manual KM), per-leg `Recalc`, **Local Sightseeing KM**, and independent **Total Journey Distance Override** (never double-adds sightseeing KM when active).
   - Deduplicates in-flight route signatures and falls back to direct client OSRM when the backend sleeps or >30 stops are entered.
 - **Logo, Preview, PDF & Browser Print (`Header.jsx`, `PrintableQuotationHeader.jsx`, `QuotationPreviewModal.jsx`, `exportService.js`, `src/styles/index.css`):**
@@ -29,7 +30,7 @@ Responsive React 19 + Vite 8 + Zustand SPA (`version: 3.2.0`) configured for **V
 npm install
 Copy-Item .env.example .env.local
 npm run dev      # http://localhost:5173
-npm test         # 27 unit & parity tests passing
+npm test         # 28 unit & parity tests passing
 npm run lint     # oxlint (0 errors / 0 warnings across 48 files)
 npm run build    # outputs frontend/dist/
 ```

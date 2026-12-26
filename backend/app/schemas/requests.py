@@ -51,6 +51,24 @@ def _ensure_finite(val: float, field_name: str, minimum: float = 0.0) -> float:
     return val
 
 
+class CustomExpense(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(default="", max_length=80)
+    label: str = Field(default="Expense", max_length=80)
+    amount: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+
+    @field_validator("amount")
+    @classmethod
+    def check_finite(cls, v: float) -> float:
+        return _ensure_finite(v, "custom_expense.amount", 0.0)
+
+    @field_validator("label")
+    @classmethod
+    def clean_label(cls, v: str) -> str:
+        return _sanitize_text(v, 80) or "Expense"
+
+
 class AdditionalCharges(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -60,6 +78,7 @@ class AdditionalCharges(BaseModel):
     additional: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
     other: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
     other_label: str = Field(default="Other Expenses", max_length=80)
+    custom_expenses: list[CustomExpense] = Field(default_factory=list, max_length=30)
 
     @field_validator("toll", "parking", "permit", "additional", "other")
     @classmethod
@@ -111,6 +130,7 @@ class TariffConfig(BaseModel):
     trip_type: TripType = "round_trip"
     day_rent: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
     included_km: float = Field(default=250.0, ge=0.0, le=50_000.0)
+    included_km_scope: Literal["per_day", "per_trip"] = "per_day"
     extra_km_rate: float = Field(default=0.0, ge=0.0, le=100_000.0)
     km_rate: float = Field(default=0.0, ge=0.0, le=100_000.0)
     one_way_km_rate: float | None = Field(default=None, ge=0.0, le=100_000.0)
@@ -118,6 +138,7 @@ class TariffConfig(BaseModel):
     min_km_per_day: float = Field(default=250.0, ge=0.0, le=50_000.0)
     fuel_cost_per_km: float = Field(default=0.0, ge=0.0, le=100_000.0)
     driver_bata: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    bata_days: int | None = Field(default=None, ge=0, le=365)
     driver_bata_mode: DriverBataMode = "daily"
     manual_driver_bata_total: float = Field(default=0.0, ge=0.0, le=10_000_000.0)
     night_charge: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
@@ -166,6 +187,7 @@ class MultiDayEntryRequest(TariffConfig):
     day_number: int = Field(default=1, ge=1, le=365)
     title: str = Field(default="", max_length=200)
     overnight_halt: str = Field(default="", max_length=120)
+    trip_days: int = Field(default=1, ge=1, le=365)
     actual_km: float = Field(default=0.0, ge=0.0, le=100_000.0)
     local_sightseeing_km: float = Field(default=0.0, ge=0.0, le=50_000.0)
     stops: list[RouteStop] = Field(default_factory=list, max_length=40)

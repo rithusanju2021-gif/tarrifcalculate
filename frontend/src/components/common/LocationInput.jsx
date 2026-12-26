@@ -1,24 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, MapPin, Loader2, X, Globe, Plus } from 'lucide-react';
 import apiClient from '../../services/apiClient';
-import { SOUTH_INDIA_DESTINATIONS, QUICK_HUB_NAMES } from '../../data/destinations';
 import {
-  filterLocalDestinations,
   deduplicateLocations,
   validateCustomDestination,
 } from '../../utils/locationSearch';
 
 /**
- * Dynamic-first Location Input (v3.5):
- * - Manual entry works immediately for ANY location in India or any other country (autocomplete is optional).
- * - Typing filters non-restrictive local catalog hints (0 Nominatim calls while typing).
- * - Clicking "Search OSM" runs an explicit cached, throttled GLOBAL Nominatim lookup (stores place_id & coords).
- * - Optional "Coords" drawer allows pasting exact latitude/longitude; leaving coords blank enables manual KM mode.
+ * 100% user-driven Location Input:
+ * - Zero predefined locations, hardcoded cities, or quick-add sample chips.
+ * - Manual typing + "Add" works immediately for ANY location worldwide.
+ * - Clicking "Search OSM" runs an explicit cached, throttled GLOBAL Nominatim lookup.
+ * - Optional "Coords" drawer allows pasting exact latitude/longitude; leaving coords blank enables manual KM entry.
  */
 export default function LocationInput({
   onSelectLocation,
   placeholder = 'Type any city, town, village, landmark or address...',
-  showQuickChips = false,
   initialQuery = '',
   submitLabel = 'Add',
   inputId,
@@ -49,17 +46,11 @@ export default function LocationInput({
   const handleQueryChange = (val) => {
     setQuery(val);
     setFeedback('');
-    const q = val.trim();
-    if (!q) {
+    if (!val.trim()) {
       setResults([]);
       setActiveIndex(-1);
       setIsOpen(false);
-      return;
     }
-    const local = filterLocalDestinations(q, 10);
-    setResults(local);
-    setActiveIndex(local.length > 0 ? 0 : -1);
-    setIsOpen(true);
   };
 
   const handleExplicitRemoteSearch = async () => {
@@ -75,22 +66,19 @@ export default function LocationInput({
         params: { q, mode: 'search', limit: 10 },
         timeout: 10000,
       });
-      const list = deduplicateLocations(res.data?.results || []);
+      const list = deduplicateLocations(
+        (res.data?.results || []).filter((item) => item?.source === 'NOMINATIM' || res.data?.nominatim_called)
+      );
       setResults(list);
       setActiveIndex(list.length > 0 ? 0 : -1);
-      setIsOpen(true);
+      setIsOpen(list.length > 0);
       if (list.length === 0) {
-        setFeedback(`No online matches for "${q}". Click "${submitLabel}" to use it directly with manual KM.`);
+        setFeedback(`No online matches for "${q}". Click "${submitLabel}" to add it manually and enter KM.`);
       }
     } catch {
-      const local = filterLocalDestinations(q, 10);
-      setResults(local);
-      setIsOpen(local.length > 0);
-      setFeedback(
-        local.length > 0
-          ? 'Online lookup unavailable — showing local suggestions, or click "' + submitLabel + '" to use your exact text.'
-          : 'Online lookup unavailable — click "' + submitLabel + '" to use this location manually and enter road distance.'
-      );
+      setResults([]);
+      setIsOpen(false);
+      setFeedback(`Online lookup unavailable — click "${submitLabel}" to add this location manually and enter distance.`);
     } finally {
       setIsSearchingRemote(false);
     }
@@ -115,11 +103,10 @@ export default function LocationInput({
       setFeedback(check.error);
       return;
     }
-    const region = customState.trim();
     handleSelect({
       name: check.name,
       district: '',
-      state: region,
+      state: customState.trim(),
       country: '',
       place_id: '',
       lat: check.lat,
@@ -148,10 +135,6 @@ export default function LocationInput({
       }
     }
   };
-
-  const quickHubs = QUICK_HUB_NAMES.map((name) =>
-    SOUTH_INDIA_DESTINATIONS.find((d) => d.name === name)
-  ).filter(Boolean);
 
   return (
     <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
@@ -233,7 +216,7 @@ export default function LocationInput({
                 const active = idx === activeIndex;
                 return (
                   <li
-                    key={`${item.name}-${item.lat}-${idx}`}
+                    key={`${item.place_id || item.name}-${item.lat}-${item.lng}-${idx}`}
                     id={inputId ? `${inputId}-opt-${idx}` : undefined}
                     role="option"
                     aria-selected={active}
@@ -261,8 +244,8 @@ export default function LocationInput({
                           {[item.district ? `${item.district} Dist.` : '', item.state, item.country, item.category].filter(Boolean).join(' • ')}
                         </div>
                       </div>
-                      <span className={`badge ${item.source === 'NOMINATIM' ? 'badge-manual' : 'badge-gold'}`} style={{ fontSize: '0.6rem' }}>
-                        {item.source === 'NOMINATIM' ? 'OSM' : 'Hint'}
+                      <span className="badge badge-manual" style={{ fontSize: '0.6rem' }}>
+                        OSM
                       </span>
                     </button>
                   </li>
@@ -276,7 +259,7 @@ export default function LocationInput({
           className="btn-primary"
           onClick={handleAddCustom}
           disabled={!query.trim()}
-          title="Use typed location directly (no autocomplete required)"
+          title="Add typed location directly"
           style={{ padding: '7px 12px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
         >
           <Plus size={14} />
@@ -324,31 +307,6 @@ export default function LocationInput({
       {feedback && (
         <div style={{ fontSize: '0.75rem', color: 'var(--text-gold)', marginTop: '5px' }}>
           {feedback}
-        </div>
-      )}
-
-      {showQuickChips && (
-        <div className="h-scroll-strip" style={{ padding: '8px 0 2px' }}>
-          <span style={{ fontSize: '0.69rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', fontWeight: 600, flexShrink: 0 }}>Quick add:</span>
-          {quickHubs.map((hub) => (
-            <button
-              key={hub.name}
-              type="button"
-              onClick={() => handleSelect(hub)}
-              style={{
-                fontSize: '0.72rem',
-                padding: '4px 9px',
-                borderRadius: 'var(--radius-full)',
-                background: 'var(--bg-surface-elevated)',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--border-subtle)',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              + {hub.name.split(' (')[0]}
-            </button>
-          ))}
         </div>
       )}
     </div>

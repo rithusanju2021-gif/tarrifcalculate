@@ -85,13 +85,13 @@ def _esc(val: Any) -> str:
 def _method_display_name(method: str | None, fallback_label: str | None = None) -> str:
     key = str(method or "").strip().lower()
     if key in ("km_wise", "per_km", "per_km_flat"):
-        return "KM-Wise"
+        return "KM-Based"
     if key in ("day_rent_fuel", "day_rent", "fixed_daily", "hybrid", "custom", "legacy_fuel"):
         return "Day-Rent"
     if fallback_label:
         low = fallback_label.lower()
-        if "km-wise" in low or "per-km" in low or "per-kilometre" in low:
-            return "KM-Wise"
+        if "km-wise" in low or "km-based" in low or "per-km" in low or "per-kilometre" in low or "kilometer-based" in low:
+            return "KM-Based"
         if "day-rent" in low or "fixed" in low:
             return "Day-Rent"
     return "Day-Rent"
@@ -113,6 +113,17 @@ def _extract_route_label(day: dict[str, Any]) -> str:
 
 def _extract_charges(raw: dict[str, Any] | None) -> dict[str, Any]:
     raw = raw or {}
+    custom_list: list[dict[str, Any]] = []
+    custom_total = 0.0
+    for idx, item in enumerate(raw.get("custom_expenses") or []):
+        if not isinstance(item, dict):
+            continue
+        amt = _safe_float(item.get("amount"))
+        if amt <= 0:
+            continue
+        lbl = str(item.get("label") or f"Custom Expense {idx + 1}").strip()[:80] or f"Custom Expense {idx + 1}"
+        custom_list.append({"label": lbl, "amount": amt})
+        custom_total += amt
     return {
         "toll": _safe_float(raw.get("toll")),
         "parking": _safe_float(raw.get("parking")),
@@ -120,25 +131,49 @@ def _extract_charges(raw: dict[str, Any] | None) -> dict[str, Any]:
         "additional": _safe_float(raw.get("additional")),
         "other": _safe_float(raw.get("other")),
         "other_label": str(raw.get("other_label") or "Other Expenses").strip()[:80] or "Other Expenses",
+        "custom_expenses": custom_list,
+        "custom_expenses_total": round(custom_total, 2),
     }
 
 
 def _collect_multiday_expense_totals(days: list[dict[str, Any]], summary: dict[str, Any]) -> dict[str, Any]:
     pkg = _extract_charges(summary.get("package_additional_charges"))
+    all_custom: list[dict[str, Any]] = []
+    for d in days:
+        dc = _extract_charges(d.get("additional_charges"))
+        all_custom.extend(dc["custom_expenses"])
+    all_custom.extend(pkg["custom_expenses"])
+    custom_sum = round(sum(item["amount"] for item in all_custom), 2)
+
+    rent_total = _safe_float(summary.get("rent_charge_total"))
+    dist_total = _safe_float(summary.get("distance_charge_total"))
+    if rent_total == 0.0 and dist_total == 0.0 and _safe_float(summary.get("base_rental")) > 0:
+        for d in days:
+            dm = _method_display_name(d.get("tariff_method"), d.get("method_label"))
+            if dm == "KM-Based":
+                dist_total += _safe_float(d.get("base_rental"))
+            else:
+                rent_total += _safe_float(d.get("base_rental"))
+
+    other_labels = {
+        _extract_charges(d.get("additional_charges"))["other_label"]
+        for d in days
+        if _extract_charges(d.get("additional_charges"))["other"] > 0
+    }
+    if pkg["other"] > 0:
+        other_labels.add(pkg["other_label"])
+    resolved_other_label = next(iter(other_labels)) if len(other_labels) == 1 else "Other Expenses"
+
     has_explicit = any(
-        k in summary for k in ("toll_total", "parking_total", "additional_fee_total", "other_total", "permit_total")
+        k in summary for k in ("toll_total", "parking_total", "additional_fee_total", "other_total", "permit_total", "custom_expenses_total")
     )
     if has_explicit:
-        other_labels = {
-            _extract_charges(d.get("additional_charges"))["other_label"]
-            for d in days
-            if _extract_charges(d.get("additional_charges"))["other"] > 0
-        }
-        if pkg["other"] > 0:
-            other_labels.add(pkg["other_label"])
-        resolved_other_label = next(iter(other_labels)) if len(other_labels) == 1 else "Other Expenses"
         return {
             "base_rental": _safe_float(summary.get("base_rental")),
+            "rent_charge_total": round(rent_total, 2),
+            "distance_charge_total": round(dist_total, 2),
+            "included_distance_km": _safe_float(summary.get("included_distance_km")),
+            "extra_distance_km": _safe_float(summary.get("extra_distance_km")),
             "extra_km_charge": _safe_float(summary.get("extra_km_charge")),
             "fuel_charge": _safe_float(summary.get("fuel_charge")),
             "driver_bata_total": _safe_float(summary.get("driver_bata_total")),
@@ -148,6 +183,8 @@ def _collect_multiday_expense_totals(days: list[dict[str, Any]], summary: dict[s
             "additional": _safe_float(summary.get("additional_fee_total")),
             "other": _safe_float(summary.get("other_total")),
             "other_label": resolved_other_label,
+            "custom_expenses": all_custom,
+            "custom_expenses_total": _safe_float(summary.get("custom_expenses_total"), custom_sum),
             "min_day_adjustment": _safe_float(summary.get("min_day_adjustment")),
             "night_charge": _safe_float(summary.get("night_charge")),
             "discount_amount": _safe_float(summary.get("discount_amount")),
@@ -168,20 +205,15 @@ def _collect_multiday_expense_totals(days: list[dict[str, Any]], summary: dict[s
         other += dc["other"]
 
     unitemized = 0.0
-    if toll + parking + permit + additional + other == 0.0 and _safe_float(summary.get("additional_charges_total")) > 0:
+    if toll + parking + permit + additional + other + custom_sum == 0.0 and _safe_float(summary.get("additional_charges_total")) > 0:
         unitemized = _safe_float(summary.get("additional_charges_total"))
-
-    other_labels = {
-        _extract_charges(d.get("additional_charges"))["other_label"]
-        for d in days
-        if _extract_charges(d.get("additional_charges"))["other"] > 0
-    }
-    if pkg["other"] > 0:
-        other_labels.add(pkg["other_label"])
-    resolved_other_label = next(iter(other_labels)) if len(other_labels) == 1 else "Other Expenses"
 
     return {
         "base_rental": _safe_float(summary.get("base_rental")),
+        "rent_charge_total": round(rent_total, 2),
+        "distance_charge_total": round(dist_total, 2),
+        "included_distance_km": _safe_float(summary.get("included_distance_km")),
+        "extra_distance_km": _safe_float(summary.get("extra_distance_km")),
         "extra_km_charge": _safe_float(summary.get("extra_km_charge")),
         "fuel_charge": _safe_float(summary.get("fuel_charge")),
         "driver_bata_total": _safe_float(summary.get("driver_bata_total")),
@@ -191,6 +223,8 @@ def _collect_multiday_expense_totals(days: list[dict[str, Any]], summary: dict[s
         "additional": additional,
         "other": other,
         "other_label": resolved_other_label,
+        "custom_expenses": all_custom,
+        "custom_expenses_total": custom_sum,
         "min_day_adjustment": _safe_float(summary.get("min_day_adjustment")),
         "night_charge": _safe_float(summary.get("night_charge")),
         "discount_amount": _safe_float(summary.get("discount_amount")),
@@ -220,11 +254,20 @@ def _build_day_card(
     route_label = _extract_route_label(day)
     method_tag = _method_display_name(day.get("tariff_method"), day.get("method_label"))
     total_km = _safe_float(day.get("total_distance_km", day.get("total_coverage_km", 0)))
+    seg_days = max(1, int(day.get("chargeable_days") or day.get("trip_days") or 1))
     bata_mode = str(day.get("driver_bata_mode") or "daily").lower()
-    bata_label = "Driver Batta (Manual Total)" if bata_mode == "total" else "Driver Batta (Daily)"
+    bata_days = int(day.get("bata_days") if day.get("bata_days") is not None else seg_days)
+    bata_rate = _safe_float(day.get("driver_bata_per_day"))
+    if bata_mode == "total":
+        bata_label = "Driver Batta (Manual Total)"
+    elif bata_rate > 0:
+        bata_label = f"Driver Batta ({bata_days} day(s) x {_fmt_rs(bata_rate)})"
+    else:
+        bata_label = f"Driver Batta ({bata_days} day(s))"
 
+    day_veh = str(day.get("vehicle_name") or "").strip()
     header_left = f"<b>Day {day_num}:</b> {_esc(title)}"
-    header_right = f"<b>{_esc(method_tag)}</b>  |  {format_km_precise(total_km)} km"
+    header_right = f"<b>{_esc(method_tag)}</b>  |  {seg_days}d  |  {format_km_precise(total_km)} km"
 
     rows: list[list[Any]] = [
         [
@@ -234,6 +277,8 @@ def _build_day_card(
     ]
 
     meta_bits = []
+    if day_veh:
+        meta_bits.append(f"<b>Vehicle:</b> {_esc(day_veh)}")
     if route_label:
         meta_bits.append(f"<b>Route:</b> {_esc(route_label)}")
     if halt:
@@ -249,6 +294,10 @@ def _build_day_card(
 
     base_rental = _safe_float(day.get("base_rental"))
     fuel_charge = _safe_float(day.get("fuel_charge"))
+    inc_km = _safe_float(day.get("included_distance_km"))
+    inc_scope = "entire trip" if str(day.get("included_km_scope") or "per_day") == "per_trip" else "per day"
+    extra_km = _safe_float(day.get("extra_distance_km"))
+    extra_rate = _safe_float(day.get("extra_km_rate"))
     extra_km_charge = _safe_float(day.get("extra_km_charge"))
     driver_bata = _safe_float(day.get("driver_bata_total"))
     charges = _extract_charges(day.get("additional_charges"))
@@ -256,21 +305,27 @@ def _build_day_card(
     discount_amt = _safe_float(day.get("discount_amount"))
     day_total = _safe_float(day.get("final_amount"))
 
-    if method_tag == "KM-Wise":
+    if method_tag == "KM-Based":
         km_rate = _safe_float(day.get("km_rate"))
-        lbl = f"KM Charges ({format_km_precise(total_km)} km x Rs. {km_rate:.2f}/km)" if km_rate > 0 else "KM Charges"
+        lbl = f"Distance Charges ({format_km_precise(total_km)} km x Rs. {km_rate:.2f}/km)" if km_rate > 0 else "Distance Charges"
         _add_item(lbl, base_rental)
     else:
         rent_rate = _safe_float(day.get("day_rent_per_day"))
-        lbl = f"Vehicle Rent (1 day x {_fmt_rs(rent_rate)})" if rent_rate > 0 else "Vehicle Rent"
+        lbl = f"Base Rent ({seg_days} day(s) x {_fmt_rs(rent_rate)})" if rent_rate > 0 else "Base Rent"
         _add_item(lbl, base_rental)
+        if inc_km > 0:
+            rows.append([
+                Paragraph(f"Included KM ({inc_scope}): {format_km_precise(inc_km)} km  |  Extra KM: {format_km_precise(extra_km)} km", s_small),
+                Paragraph(f"{_fmt_rs(extra_km_charge)}" if extra_km_charge > 0 else "Rs. 0.00", s_right),
+            ])
+        elif extra_km_charge > 0:
+            elbl = f"Extra KM Charges ({format_km_precise(extra_km)} km x Rs. {extra_rate:.2f}/km)" if extra_rate > 0 else "Extra KM Charges"
+            _add_item(elbl, extra_km_charge)
         fuel_rate = _safe_float(day.get("fuel_cost_per_km"))
         if fuel_charge > 0 or fuel_rate > 0:
             flbl = f"Fuel Charges ({format_km_precise(total_km)} km x Rs. {fuel_rate:.2f}/km)" if fuel_rate > 0 else "Fuel Charges"
             _add_item(flbl, fuel_charge)
 
-    if extra_km_charge > 0:
-        _add_item("Extra KM Charges", extra_km_charge)
     if driver_bata > 0 or bata_mode == "daily":
         _add_item(bata_label, driver_bata)
     if charges["toll"] > 0:
@@ -283,6 +338,8 @@ def _build_day_card(
         _add_item("Additional Charges", charges["additional"])
     if charges["other"] > 0:
         _add_item(_esc(charges["other_label"]), charges["other"])
+    for c_item in charges["custom_expenses"]:
+        _add_item(_esc(c_item["label"]), c_item["amount"])
     if night_amt > 0:
         _add_item("Night Charge", night_amt)
     if discount_amt > 0:
@@ -493,6 +550,12 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
         charges = _extract_charges(calc.get("additional_charges"))
         bata_mode = str(calc.get("driver_bata_mode") or "daily").lower()
         c_days = int(calc.get("chargeable_days") or 1)
+        b_days = int(calc.get("bata_days") if calc.get("bata_days") is not None else c_days)
+        b_rate = _safe_float(calc.get("driver_bata_per_day"))
+        inc_km = _safe_float(calc.get("included_distance_km"))
+        inc_scope = "entire trip" if str(calc.get("included_km_scope") or "per_day") == "per_trip" else "per day"
+        extra_km = _safe_float(calc.get("extra_distance_km"))
+        extra_rate = _safe_float(calc.get("extra_km_rate"))
         km_val = _safe_float(calc.get("total_distance_km", total_km))
 
         t_rows: list[list[Any]] = [
@@ -501,32 +564,55 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
             [Paragraph("Number of Days", s_body), Paragraph(f"{c_days} day(s)", s_right)],
             [Paragraph("Total Distance", s_body), Paragraph(f"{format_km_precise(km_val)} km", s_right_bold)],
         ]
-        if method_tag == "KM-Wise":
+        if method_tag == "KM-Based":
             km_rate = _safe_float(calc.get("km_rate"))
-            lbl = f"KM Charges ({format_km_precise(km_val)} km x Rs. {km_rate:.2f}/km)" if km_rate > 0 else "KM Charges"
+            lbl = f"Distance Charges ({format_km_precise(km_val)} km x Rs. {km_rate:.2f}/km)" if km_rate > 0 else "Distance Charges"
             t_rows.append([Paragraph(lbl, s_body), Paragraph(_fmt_rs(calc.get("base_rental")), s_right)])
         else:
             rent_rate = _safe_float(calc.get("day_rent_per_day"))
-            lbl = f"Vehicle Rent ({c_days} day(s) x {_fmt_rs(rent_rate)})" if rent_rate > 0 else "Vehicle Rent"
+            lbl = f"Base Rent ({c_days} day(s) x {_fmt_rs(rent_rate)})" if rent_rate > 0 else "Base Rent"
             t_rows.append([Paragraph(lbl, s_body), Paragraph(_fmt_rs(calc.get("base_rental")), s_right)])
+            if inc_km > 0:
+                t_rows.append([Paragraph(f"Included KM ({inc_scope})", s_body), Paragraph(f"{format_km_precise(inc_km)} km", s_right)])
+                t_rows.append([Paragraph("Extra KM", s_body), Paragraph(f"{format_km_precise(extra_km)} km", s_right)])
+            if _safe_float(calc.get("extra_km_charge")) > 0 or inc_km > 0:
+                elbl = f"Extra KM Charges ({format_km_precise(extra_km)} km x Rs. {extra_rate:.2f}/km)" if extra_km > 0 and extra_rate > 0 else "Extra KM Charges"
+                t_rows.append([Paragraph(elbl, s_body), Paragraph(_fmt_rs(calc.get("extra_km_charge")), s_right)])
             fuel_rate = _safe_float(calc.get("fuel_cost_per_km"))
             if _safe_float(calc.get("fuel_charge")) > 0 or fuel_rate > 0:
                 flbl = f"Fuel Charges ({format_km_precise(km_val)} km x Rs. {fuel_rate:.2f}/km)" if fuel_rate > 0 else "Fuel Charges"
                 t_rows.append([Paragraph(flbl, s_body), Paragraph(_fmt_rs(calc.get("fuel_charge")), s_right)])
 
-        if _safe_float(calc.get("extra_km_charge")) > 0:
-            t_rows.append([Paragraph("Extra KM Charges", s_body), Paragraph(_fmt_rs(calc.get("extra_km_charge")), s_right)])
+        bata_lbl = (
+            "Driver Batta (Manual Total)"
+            if bata_mode == "total"
+            else (f"Driver Batta ({b_days} day(s) x {_fmt_rs(b_rate)})" if b_rate > 0 else f"Driver Batta ({b_days} day(s))")
+        )
         t_rows.append([
-            Paragraph("Driver Batta (Manual Total)" if bata_mode == "total" else f"Driver Batta ({c_days} day(s))", s_body),
+            Paragraph(bata_lbl, s_body),
             Paragraph(_fmt_rs(calc.get("driver_bata_total")), s_right),
         ])
-        if charges["toll"] > 0 or charges["parking"] > 0 or charges["additional"] > 0 or charges["other"] > 0 or charges["permit"] > 0:
-            t_rows.append([Paragraph("Toll Charges", s_body), Paragraph(_fmt_rs(charges["toll"]), s_right)])
-            t_rows.append([Paragraph("Parking Charges", s_body), Paragraph(_fmt_rs(charges["parking"]), s_right)])
+        has_any_charge = (
+            charges["toll"] > 0
+            or charges["parking"] > 0
+            or charges["additional"] > 0
+            or charges["other"] > 0
+            or charges["permit"] > 0
+            or len(charges["custom_expenses"]) > 0
+        )
+        if has_any_charge:
+            if charges["toll"] > 0:
+                t_rows.append([Paragraph("Toll Charges", s_body), Paragraph(_fmt_rs(charges["toll"]), s_right)])
+            if charges["parking"] > 0:
+                t_rows.append([Paragraph("Parking Charges", s_body), Paragraph(_fmt_rs(charges["parking"]), s_right)])
             if charges["permit"] > 0:
                 t_rows.append([Paragraph("State Permit Charges", s_body), Paragraph(_fmt_rs(charges["permit"]), s_right)])
-            t_rows.append([Paragraph("Additional Charges", s_body), Paragraph(_fmt_rs(charges["additional"]), s_right)])
-            t_rows.append([Paragraph(_esc(charges["other_label"]), s_body), Paragraph(_fmt_rs(charges["other"]), s_right)])
+            if charges["additional"] > 0:
+                t_rows.append([Paragraph("Additional Charges", s_body), Paragraph(_fmt_rs(charges["additional"]), s_right)])
+            if charges["other"] > 0:
+                t_rows.append([Paragraph(_esc(charges["other_label"]), s_body), Paragraph(_fmt_rs(charges["other"]), s_right)])
+            for c_item in charges["custom_expenses"]:
+                t_rows.append([Paragraph(_esc(c_item["label"]), s_body), Paragraph(_fmt_rs(c_item["amount"]), s_right)])
         elif _safe_float(calc.get("additional_charges_total")) > 0:
             t_rows.append([Paragraph("Additional Expenses", s_body), Paragraph(_fmt_rs(calc.get("additional_charges_total")), s_right)])
         else:
@@ -583,13 +669,25 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
         exp = _collect_multiday_expense_totals(days, summary)
         sum_rows: list[list[Any]] = [
             [Paragraph("<b>Combined Expense Component</b>", s_bold), Paragraph("<b>Amount (INR)</b>", s_right_bold)],
-            [Paragraph("Trip Duration", s_body), Paragraph(f"{days_count} day(s) ({chargeable_days} chargeable)", s_right)],
+            [Paragraph("Trip Duration", s_body), Paragraph(f"{days_count} segment(s) ({chargeable_days} chargeable day(s))", s_right)],
             [Paragraph("Total Distance", s_body), Paragraph(f"{format_km_precise(summary.get('total_coverage_km', summary.get('total_distance_km', total_km)))} km", s_right_bold)],
-            [Paragraph("Vehicle Rent / KM Charges", s_body), Paragraph(_fmt_rs(exp["base_rental"]), s_right)],
         ]
+        if exp["included_distance_km"] > 0 or exp["extra_distance_km"] > 0:
+            sum_rows.append([
+                Paragraph(f"Included KM: {format_km_precise(exp['included_distance_km'])} km  |  Extra KM", s_small),
+                Paragraph(f"{format_km_precise(exp['extra_distance_km'])} km", s_right),
+            ])
+        if exp["rent_charge_total"] > 0 and exp["distance_charge_total"] > 0:
+            sum_rows.append([Paragraph("Base Rental Charges", s_body), Paragraph(_fmt_rs(exp["rent_charge_total"]), s_right)])
+            sum_rows.append([Paragraph("Distance Charges (KM-Based)", s_body), Paragraph(_fmt_rs(exp["distance_charge_total"]), s_right)])
+        elif exp["distance_charge_total"] > 0:
+            sum_rows.append([Paragraph("Distance Charges (KM-Based)", s_body), Paragraph(_fmt_rs(exp["distance_charge_total"]), s_right)])
+        else:
+            sum_rows.append([Paragraph("Base Rental Charges", s_body), Paragraph(_fmt_rs(exp["base_rental"]), s_right)])
         if exp["extra_km_charge"] > 0:
             sum_rows.append([Paragraph("Extra KM Charges", s_body), Paragraph(_fmt_rs(exp["extra_km_charge"]), s_right)])
-        sum_rows.append([Paragraph("Fuel Charges", s_body), Paragraph(_fmt_rs(exp["fuel_charge"]), s_right)])
+        if exp["fuel_charge"] > 0:
+            sum_rows.append([Paragraph("Fuel Charges", s_body), Paragraph(_fmt_rs(exp["fuel_charge"]), s_right)])
         sum_rows.append([Paragraph("Driver Batta Total", s_body), Paragraph(_fmt_rs(exp["driver_bata_total"]), s_right)])
         sum_rows.append([Paragraph("Toll Charges", s_body), Paragraph(_fmt_rs(exp["toll"]), s_right)])
         sum_rows.append([Paragraph("Parking Charges", s_body), Paragraph(_fmt_rs(exp["parking"]), s_right)])
@@ -597,6 +695,11 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
             sum_rows.append([Paragraph("State Permit Charges", s_body), Paragraph(_fmt_rs(exp["permit"]), s_right)])
         sum_rows.append([Paragraph("Additional Expenses", s_body), Paragraph(_fmt_rs(exp["additional"]), s_right)])
         sum_rows.append([Paragraph(_esc(exp["other_label"]), s_body), Paragraph(_fmt_rs(exp["other"]), s_right)])
+        if exp["custom_expenses_total"] > 0:
+            if len(exp["custom_expenses"]) == 1:
+                sum_rows.append([Paragraph(_esc(exp["custom_expenses"][0]["label"]), s_body), Paragraph(_fmt_rs(exp["custom_expenses_total"]), s_right)])
+            else:
+                sum_rows.append([Paragraph(f"Custom Expenses ({len(exp['custom_expenses'])} items)", s_body), Paragraph(_fmt_rs(exp["custom_expenses_total"]), s_right)])
         if exp["unitemized_additional"] > 0:
             sum_rows.append([Paragraph("Other Applicable Charges", s_body), Paragraph(_fmt_rs(exp["unitemized_additional"]), s_right)])
         if exp["min_day_adjustment"] > 0:
@@ -768,16 +871,25 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
             m_tag = _method_display_name(calc.get("tariff_method"), calc.get("method_label"))
             charges = _extract_charges(calc.get("additional_charges"))
             lines.append(f"*Tariff Breakdown ({m_tag}):*")
-            lines.append(f"- Days: {calc.get('chargeable_days', 1)}")
-            if m_tag == "KM-Wise":
-                lines.append(f"- KM Charges: {_fmt_inr_symbol(calc.get('base_rental'))}")
+            c_days = int(calc.get("chargeable_days") or 1)
+            b_days = int(calc.get("bata_days") if calc.get("bata_days") is not None else c_days)
+            lines.append(f"- Days: {c_days}")
+            if m_tag == "KM-Based":
+                lines.append(f"- Distance Charges: {_fmt_inr_symbol(calc.get('base_rental'))}")
             else:
-                lines.append(f"- Vehicle Rent: {_fmt_inr_symbol(calc.get('base_rental'))}")
+                lines.append(f"- Base Rent: {_fmt_inr_symbol(calc.get('base_rental'))}")
+                if _safe_float(calc.get("included_distance_km")) > 0:
+                    scope_txt = "entire trip" if str(calc.get("included_km_scope") or "per_day") == "per_trip" else "per day"
+                    lines.append(f"- Included KM ({scope_txt}): {format_km_precise(calc.get('included_distance_km'))} km")
+                    lines.append(f"- Extra KM: {format_km_precise(calc.get('extra_distance_km'))} km")
                 if _safe_float(calc.get("fuel_charge")) > 0:
                     lines.append(f"- Fuel Charges: {_fmt_inr_symbol(calc.get('fuel_charge'))}")
             if _safe_float(calc.get("extra_km_charge")) > 0:
                 lines.append(f"- Extra KM Charges: {_fmt_inr_symbol(calc.get('extra_km_charge'))}")
-            lines.append(f"- Driver Batta: {_fmt_inr_symbol(calc.get('driver_bata_total'))}")
+            if str(calc.get("driver_bata_mode") or "daily").lower() == "total":
+                lines.append(f"- Driver Batta (Manual Total): {_fmt_inr_symbol(calc.get('driver_bata_total'))}")
+            else:
+                lines.append(f"- Driver Batta ({b_days} day(s)): {_fmt_inr_symbol(calc.get('driver_bata_total'))}")
             if charges["toll"] > 0:
                 lines.append(f"- Toll: {_fmt_inr_symbol(charges['toll'])}")
             if charges["parking"] > 0:
@@ -788,8 +900,10 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
                 lines.append(f"- Additional Charges: {_fmt_inr_symbol(charges['additional'])}")
             if charges["other"] > 0:
                 lines.append(f"- {charges['other_label']}: {_fmt_inr_symbol(charges['other'])}")
+            for c_item in charges["custom_expenses"]:
+                lines.append(f"- {c_item['label']}: {_fmt_inr_symbol(c_item['amount'])}")
             if (
-                charges["toll"] + charges["parking"] + charges["permit"] + charges["additional"] + charges["other"] == 0
+                charges["toll"] + charges["parking"] + charges["permit"] + charges["additional"] + charges["other"] + charges["custom_expenses_total"] == 0
                 and _safe_float(calc.get("additional_charges_total")) > 0
             ):
                 lines.append(f"- Additional Charges: {_fmt_inr_symbol(calc.get('additional_charges_total'))}")
@@ -814,8 +928,16 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
             lines.append("------------------------")
         exp = _collect_multiday_expense_totals(days, summary)
         lines.append("*Combined Expense Breakdown:*")
-        lines.append(f"- Duration: {days_count} day(s) ({chargeable_days} chargeable)")
-        lines.append(f"- Vehicle Rent / KM Charges: {_fmt_inr_symbol(exp['base_rental'])}")
+        lines.append(f"- Duration: {days_count} segment(s) ({chargeable_days} chargeable day(s))")
+        if exp["included_distance_km"] > 0 or exp["extra_distance_km"] > 0:
+            lines.append(f"- Included KM: {format_km_precise(exp['included_distance_km'])} km | Extra KM: {format_km_precise(exp['extra_distance_km'])} km")
+        if exp["rent_charge_total"] > 0 and exp["distance_charge_total"] > 0:
+            lines.append(f"- Base Rental Charges: {_fmt_inr_symbol(exp['rent_charge_total'])}")
+            lines.append(f"- Distance Charges (KM-Based): {_fmt_inr_symbol(exp['distance_charge_total'])}")
+        elif exp["distance_charge_total"] > 0:
+            lines.append(f"- Distance Charges (KM-Based): {_fmt_inr_symbol(exp['distance_charge_total'])}")
+        else:
+            lines.append(f"- Base Rental Charges: {_fmt_inr_symbol(exp['base_rental'])}")
         if exp["extra_km_charge"] > 0:
             lines.append(f"- Extra KM Charges: {_fmt_inr_symbol(exp['extra_km_charge'])}")
         if exp["fuel_charge"] > 0:
@@ -831,6 +953,8 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
             lines.append(f"- Additional Charges: {_fmt_inr_symbol(exp['additional'])}")
         if exp["other"] > 0:
             lines.append(f"- {exp['other_label']}: {_fmt_inr_symbol(exp['other'])}")
+        for c_item in exp["custom_expenses"]:
+            lines.append(f"- {c_item['label']}: {_fmt_inr_symbol(c_item['amount'])}")
         if exp["unitemized_additional"] > 0:
             lines.append(f"- Additional Charges: {_fmt_inr_symbol(exp['unitemized_additional'])}")
         if exp["min_day_adjustment"] > 0:

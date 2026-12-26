@@ -19,11 +19,11 @@ import DistanceBadge from '../components/common/DistanceBadge';
 import { formatINR, formatKm } from '../services/exportService';
 
 const METHOD_NAMES = {
-  km_wise: 'KM-Wise',
-  day_rent_fuel: 'Day-Rent',
+  km_wise: 'KM-Based',
   day_rent: 'Day-Rent',
-  per_km: 'KM-Wise',
-  per_km_flat: 'KM-Wise',
+  day_rent_fuel: 'Day-Rent',
+  per_km: 'KM-Based',
+  per_km_flat: 'KM-Based',
   fixed_daily: 'Day-Rent',
   hybrid: 'Day-Rent',
   custom: 'Day-Rent',
@@ -74,7 +74,7 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
             Rithish Tours &amp; Travels — Tariff Workspace
           </h1>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', maxWidth: '640px' }}>
-            Manage vehicle rates, calculate verified road distances across South India, and generate print- and WhatsApp-ready quotations.
+            Create any One-Day Trip or Multi-Day Tour with your own locations, vehicles, distances, rates, and mixed KM-Based / Day-Rent calculations.
           </p>
         </div>
 
@@ -288,7 +288,7 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Location Search</span>
-                <strong>Catalog + Nominatim</strong>
+                <strong>Manual + Global OSM</strong>
               </div>
               {backendStatus?.cache?.routes && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>

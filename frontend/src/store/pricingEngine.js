@@ -34,12 +34,13 @@ export const SUPPORTED_METHODS = [
 export function normalizeToTwoMethods(method) {
   const m = String(method || '').trim().toLowerCase();
   if (m === 'km_wise' || m === 'per_km' || m === 'per_km_flat') return 'km_wise';
-  return 'day_rent_fuel';
+  return 'day_rent';
 }
 
 export function getMethodShortLabel(tariffMethod, legacyAppliedMethod, isManualOverride = false) {
-  if (tariffMethod === 'km_wise') return 'KM-Wise';
-  if (tariffMethod === 'day_rent_fuel') return 'Day-Rent';
+  if (tariffMethod === 'km_wise') return 'KM-Based';
+  if (tariffMethod === 'day_rent') return 'Day-Rent';
+  if (tariffMethod === 'day_rent_fuel') return 'Day-Rent (Fuel)';
   if (tariffMethod === 'per_km') return 'Per-KM (Min)';
   if (tariffMethod === 'per_km_flat') return 'Per-KM (Flat)';
   if (tariffMethod === 'fixed_daily') return 'Fixed Daily';
@@ -200,8 +201,25 @@ export function normalizeAdditionalCharges(raw = {}) {
   const permitP = parseToScaledBigInt(raw?.permit, '0', 2);
   const additionalP = parseToScaledBigInt(raw?.additional, '0', 2);
   const otherP = parseToScaledBigInt(raw?.other, '0', 2);
-  const totalP = tollP + parkingP + permitP + additionalP + otherP;
   const other_label = String(raw?.other_label || 'Other Expenses').trim().slice(0, 80) || 'Other Expenses';
+
+  let customTotalP = 0n;
+  const custom_expenses = Array.isArray(raw?.custom_expenses)
+    ? raw.custom_expenses
+        .filter((item) => item && typeof item === 'object')
+        .map((item, idx) => {
+          const amtP = parseToScaledBigInt(item.amount, '0', 2);
+          customTotalP += amtP;
+          return {
+            id: String(item.id || `exp-${idx + 1}`).trim().slice(0, 80),
+            label: String(item.label || `Expense ${idx + 1}`).trim().slice(0, 80) || `Expense ${idx + 1}`,
+            amount: paiseToNumber(amtP),
+            amount_paise: Number(amtP),
+          };
+        })
+    : [];
+
+  const totalP = tollP + parkingP + permitP + additionalP + otherP + customTotalP;
 
   return {
     toll: paiseToNumber(tollP),
@@ -215,6 +233,9 @@ export function normalizeAdditionalCharges(raw = {}) {
     other: paiseToNumber(otherP),
     other_paise: Number(otherP),
     other_label,
+    custom_expenses,
+    custom_expenses_total: paiseToNumber(customTotalP),
+    custom_expenses_total_paise: Number(customTotalP),
     total: paiseToNumber(totalP),
     total_paise: Number(totalP),
   };
@@ -241,6 +262,7 @@ export function calculateTripTariff({
   trip_type = 'round_trip',
   day_rent = 0,
   included_km = 250,
+  included_km_scope = 'per_day',
   extra_km_rate = 0,
   km_rate = 0,
   one_way_km_rate = null,
@@ -248,6 +270,7 @@ export function calculateTripTariff({
   min_km_per_day = 250,
   fuel_cost_per_km = 0,
   driver_bata = 0,
+  bata_days = null,
   driver_bata_mode = 'daily',
   manual_driver_bata_total = 0,
   night_charge = 0,
@@ -270,6 +293,7 @@ export function calculateTripTariff({
 
   const rentP = parseToScaledBigInt(day_rent, '0', 2);
   const incKmP = parseToScaledBigInt(included_km, '250', 2);
+  const incScope = String(included_km_scope || 'per_day').trim().toLowerCase() === 'per_trip' ? 'per_trip' : 'per_day';
   const extraRateP = parseToScaledBigInt(extra_km_rate, '0', 2);
   const baseKmRateP = parseToScaledBigInt(km_rate, '0', 2);
   const perKmRateP = resolveKmRatePaise(tType, baseKmRateP, one_way_km_rate, round_trip_km_rate);
@@ -277,6 +301,11 @@ export function calculateTripTariff({
   const fuelRateP = parseToScaledBigInt(fuel_cost_per_km, '0', 2);
   const bataP = parseToScaledBigInt(driver_bata, '0', 2);
   const bataMode = String(driver_bata_mode || 'daily').trim().toLowerCase() === 'total' ? 'total' : 'daily';
+  const effectiveBataDays =
+    bata_days === null || bata_days === undefined || bata_days === ''
+      ? chargeableDays
+      : Math.max(0, Number.isFinite(Number(bata_days)) ? Math.floor(Math.max(0, Number(bata_days))) : chargeableDays);
+  const eBataBig = BigInt(effectiveBataDays);
   const manualBataP = parseToScaledBigInt(manual_driver_bata_total, '0', 2);
   const nightP = parseToScaledBigInt(night_charge, '0', 2);
   const rawDiscountP = parseToScaledBigInt(discount, '0', 2);
@@ -285,8 +314,8 @@ export function calculateTripTariff({
   const add = normalizeAdditionalCharges(additional_charges || {});
   const addTotalP = BigInt(add.total_paise);
 
-  let method = String(tariff_method || 'day_rent_fuel').trim().toLowerCase();
-  if (!SUPPORTED_METHODS.includes(method)) method = 'day_rent_fuel';
+  let method = String(tariff_method || 'day_rent').trim().toLowerCase();
+  if (!SUPPORTED_METHODS.includes(method)) method = 'day_rent';
 
   let includedDistP = 0n;
   let minBillableDistP = 0n;
@@ -295,16 +324,16 @@ export function calculateTripTariff({
   let baseRentalP = 0n;
   let extraKmChargeP = 0n;
   let fuelChargeP = 0n;
-  // Mutually exclusive: daily = chargeableDays * driver_bata; total = manual_driver_bata_total.
-  const bataTotalP = bataMode === 'total' ? manualBataP : bataP * cDaysBig;
+  // Mutually exclusive: daily = effectiveBataDays * driver_bata; total = manual_driver_bata_total.
+  const bataTotalP = bataMode === 'total' ? manualBataP : bataP * eBataBig;
   const bataFormulaPiece =
     bataMode === 'total'
       ? `(${formatIndianCurrency(bataTotalP)} Bata Manual Total)`
-      : `(${chargeableDays} day(s) × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)} Bata)`;
+      : `(${effectiveBataDays} day(s) × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)} Bata)`;
   const bataExplanationLine =
     bataMode === 'total'
       ? `Driver batta (manual total): ${formatIndianCurrency(bataTotalP)}`
-      : `Driver batta: ${chargeableDays} × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)}`;
+      : `Driver batta: ${effectiveBataDays} × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)}`;
   let subtotalP = 0n;
   let isManualOverride = false;
   let legacyApplied = null;
@@ -320,7 +349,7 @@ export function calculateTripTariff({
     baseRentalP = mulPaise(kmP, perKmRateP);
     subtotalP = baseRentalP + bataTotalP;
     methodLabel = 'KM-Wise Calculation';
-    methodExplanation = `Total distance (${formatKmPaise(kmP)} km) × ${formatIndianCurrency(perKmRateP)}/km + driver batta (${bataMode === 'total' ? 'manual total' : `${chargeableDays} day(s)`}) + applicable expenses.`;
+    methodExplanation = `Total distance (${formatKmPaise(kmP)} km) × ${formatIndianCurrency(perKmRateP)}/km + driver batta (${bataMode === 'total' ? 'manual total' : `${effectiveBataDays} day(s)`}) + applicable expenses.`;
     explanationLines.push(
       `Total distance: ${formatKmPaise(kmP)} KM`,
       `KM charges: ${formatKmPaise(kmP)} × ${formatIndianCurrency(perKmRateP)}/km = ${formatIndianCurrency(baseRentalP)}`,
@@ -335,7 +364,7 @@ export function calculateTripTariff({
     fuelChargeP = mulPaise(kmP, fuelRateP);
     subtotalP = baseRentalP + fuelChargeP + bataTotalP;
     methodLabel = 'Day-Rent Calculation';
-    methodExplanation = `Vehicle rent for ${chargeableDays} day(s) + fuel charges (${formatKmPaise(kmP)} km × ${formatIndianCurrency(fuelRateP)}/km) + driver batta (${bataMode === 'total' ? 'manual total' : `${chargeableDays} day(s)`}) + applicable expenses.`;
+    methodExplanation = `Vehicle rent for ${chargeableDays} day(s) + fuel charges (${formatKmPaise(kmP)} km × ${formatIndianCurrency(fuelRateP)}/km) + driver batta (${bataMode === 'total' ? 'manual total' : `${effectiveBataDays} day(s)`}) + applicable expenses.`;
     explanationLines.push(
       `Duration: ${chargeableDays} day(s) | Total distance: ${formatKmPaise(kmP)} KM`,
       `Vehicle rent: ${chargeableDays} × ${formatIndianCurrency(rentP)} = ${formatIndianCurrency(baseRentalP)}`,
@@ -348,7 +377,8 @@ export function calculateTripTariff({
       bataFormulaPiece,
     ];
   } else if (method === 'day_rent' || method === 'hybrid') {
-    includedDistP = incKmP * cDaysBig;
+    includedDistP = incScope === 'per_trip' ? incKmP : incKmP * cDaysBig;
+    const scopeLabel = incScope === 'per_trip' ? 'entire trip' : `${chargeableDays} day(s) × ${formatKmPaise(incKmP)} KM`;
     extraDistP = kmP > includedDistP ? kmP - includedDistP : 0n;
     baseRentalP = rentP * cDaysBig;
     extraKmChargeP = mulPaise(extraDistP, extraRateP);
@@ -360,26 +390,26 @@ export function calculateTripTariff({
         : 'Day-Rent Method (Included KM + Extra KM)';
     explanationLines.push(
       `Total distance: ${formatKmPaise(kmP)} KM`,
-      `Included distance: ${formatKmPaise(includedDistP)} KM (${chargeableDays} day(s) × ${formatKmPaise(incKmP)} KM)`,
+      `Included distance: ${formatKmPaise(includedDistP)} KM (${scopeLabel})`,
       `Extra distance: ${formatKmPaise(extraDistP)} KM`,
       `Base rental: ${chargeableDays} × ${formatIndianCurrency(rentP)} = ${formatIndianCurrency(baseRentalP)}`,
       `Extra KM charges: ${formatKmPaise(extraDistP)} × ${formatIndianCurrency(extraRateP)} = ${formatIndianCurrency(extraKmChargeP)}`,
-      `Driver bata: ${chargeableDays} × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)}`
+      bataExplanationLine
     );
 
     if (extraDistP > 0n) {
-      methodExplanation = `Total distance (${formatKmPaise(kmP)} km) exceeds included limit (${formatKmPaise(includedDistP)} km for ${chargeableDays} chargeable day(s)). Extra KM rate applies ONLY to ${formatKmPaise(extraDistP)} km (included KM are never double-charged).`;
+      methodExplanation = `Total distance (${formatKmPaise(kmP)} km) exceeds included limit (${formatKmPaise(includedDistP)} km — ${scopeLabel}). Extra KM rate applies ONLY to ${formatKmPaise(extraDistP)} km (included KM are never double-charged).`;
       formulaParts = [
         `(${chargeableDays} day(s) × ${formatIndianCurrency(rentP)} = ${formatIndianCurrency(baseRentalP)} Base)`,
         `(${formatKmPaise(extraDistP)} extra km × ${formatIndianCurrency(extraRateP)} = ${formatIndianCurrency(extraKmChargeP)})`,
-        `(${chargeableDays} day(s) × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)} Bata)`,
+        bataFormulaPiece,
       ];
     } else {
-      methodExplanation = `Total distance (${formatKmPaise(kmP)} km) is within included limit (${formatKmPaise(includedDistP)} km for ${chargeableDays} chargeable day(s)). No extra KM charge applies.`;
+      methodExplanation = `Total distance (${formatKmPaise(kmP)} km) is within included limit (${formatKmPaise(includedDistP)} km — ${scopeLabel}). No extra KM charge applies.`;
       formulaParts = [
         `(${chargeableDays} day(s) × ${formatIndianCurrency(rentP)} = ${formatIndianCurrency(baseRentalP)} Base)`,
         '(0 extra km = ₹0.00)',
-        `(${chargeableDays} day(s) × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)} Bata)`,
+        bataFormulaPiece,
       ];
     }
   } else if (method === 'per_km_flat') {
@@ -548,11 +578,13 @@ export function calculateTripTariff({
     extra_distance_km: paiseToNumber(extraDistP),
     day_rent_per_day: paiseToNumber(rentP),
     included_km_per_day: paiseToNumber(incKmP),
+    included_km_scope: incScope,
     extra_km_rate: paiseToNumber(extraRateP),
     km_rate: paiseToNumber(perKmRateP),
     min_km_per_day: paiseToNumber(minKmDayP),
     fuel_cost_per_km: paiseToNumber(fuelRateP),
     driver_bata_per_day: paiseToNumber(bataP),
+    bata_days: effectiveBataDays,
     driver_bata_mode: bataMode,
     manual_driver_bata_total: paiseToNumber(manualBataP),
     custom_base_fee: paiseToNumber(customBaseP),
@@ -627,23 +659,30 @@ export function calculateMultiDayTour(
   let totalPermitP = 0n;
   let totalAdditionalFeeP = 0n;
   let totalOtherP = 0n;
+  let totalCustomExpP = 0n;
+  let totalDistanceChargeP = 0n;
+  let totalRentChargeP = 0n;
+  let totalSegmentDays = 0;
   let daysSubtotalP = 0n;
 
   const calculatedDays = daysData.map((day, idx) => {
+    const segDays = Math.max(1, Number.isFinite(Number(day.trip_days)) ? Math.floor(Math.max(1, Number(day.trip_days))) : 1);
     const calc = calculateTripTariff({
       actual_km: day.actual_km,
       local_sightseeing_km: day.local_sightseeing_km ?? 0,
-      trip_days: 1,
+      trip_days: segDays,
       min_billing_days: 1,
-      tariff_method: day.tariff_method || 'day_rent_fuel',
+      tariff_method: day.tariff_method || 'day_rent',
       trip_type: 'multi_day',
       day_rent: day.day_rent,
       included_km: day.included_km,
+      included_km_scope: day.included_km_scope || 'per_day',
       extra_km_rate: day.extra_km_rate,
       km_rate: day.km_rate,
       min_km_per_day: day.min_km_per_day,
       fuel_cost_per_km: day.fuel_cost_per_km,
       driver_bata: day.driver_bata,
+      bata_days: day.bata_days ?? null,
       driver_bata_mode: day.driver_bata_mode || 'daily',
       manual_driver_bata_total: day.manual_driver_bata_total ?? 0,
       night_charge: day.night_charge ?? 0,
@@ -654,12 +693,18 @@ export function calculateMultiDayTour(
       vehicle_name: day.vehicle_name || '',
     });
 
+    totalSegmentDays += segDays;
     totalRouteKmP += parseToScaledBigInt(calc.route_distance_km, '0', 2);
     totalSightseeingKmP += parseToScaledBigInt(calc.local_sightseeing_km, '0', 2);
     totalKmP += parseToScaledBigInt(calc.total_distance_km, '0', 2);
     totalIncP += parseToScaledBigInt(calc.included_distance_km, '0', 2);
     totalExtraP += parseToScaledBigInt(calc.extra_distance_km, '0', 2);
     totalBaseP += BigInt(calc.base_rental_paise);
+    if (calc.tariff_method === 'km_wise' || calc.tariff_method === 'per_km' || calc.tariff_method === 'per_km_flat') {
+      totalDistanceChargeP += BigInt(calc.base_rental_paise);
+    } else {
+      totalRentChargeP += BigInt(calc.base_rental_paise);
+    }
     totalExtraChgP += BigInt(calc.extra_km_charge_paise);
     totalFuelP += BigInt(calc.fuel_charge_paise);
     totalBataP += BigInt(calc.driver_bata_total_paise);
@@ -669,6 +714,7 @@ export function calculateMultiDayTour(
     totalPermitP += BigInt(calc.additional_charges.permit_paise);
     totalAdditionalFeeP += BigInt(calc.additional_charges.additional_paise);
     totalOtherP += BigInt(calc.additional_charges.other_paise);
+    totalCustomExpP += BigInt(calc.additional_charges.custom_expenses_total_paise);
     totalNightP += BigInt(calc.night_charge_paise);
     totalDayDiscountP += BigInt(calc.discount_amount_paise);
     daysSubtotalP += BigInt(calc.final_amount_paise);
@@ -682,7 +728,8 @@ export function calculateMultiDayTour(
 
   const actualDaysCount = calculatedDays.length;
   const minDays = Math.max(1, Number.isFinite(Number(minBillingDays)) ? Math.floor(Math.max(1, Number(minBillingDays))) : 1);
-  const extraMinDays = Math.max(0, minDays - actualDaysCount);
+  const effectiveDays = actualDaysCount > 0 ? totalSegmentDays : 0;
+  const extraMinDays = actualDaysCount > 0 ? Math.max(0, minDays - effectiveDays) : 0;
   let minDayAdjP = 0n;
   let minDayAdjDetail = '';
 
@@ -700,6 +747,11 @@ export function calculateMultiDayTour(
     const extraBig = BigInt(extraMinDays);
     minDayAdjP = (refDayP + refBataP) * extraBig;
     totalBaseP += refDayP * extraBig;
+    if (ref.tariff_method === 'km_wise' || ref.tariff_method === 'per_km' || ref.tariff_method === 'per_km_flat') {
+      totalDistanceChargeP += refDayP * extraBig;
+    } else {
+      totalRentChargeP += refDayP * extraBig;
+    }
     totalBataP += refBataP * extraBig;
     minDayAdjDetail = `${extraMinDays} minimum billing day(s) added: ${extraMinDays} × (${formatIndianCurrency(refDayP)} base + ${formatIndianCurrency(refBataP)} bata)`;
   }
@@ -711,6 +763,7 @@ export function calculateMultiDayTour(
   totalPermitP += BigInt(pkgAdd.permit_paise);
   totalAdditionalFeeP += BigInt(pkgAdd.additional_paise);
   totalOtherP += BigInt(pkgAdd.other_paise);
+  totalCustomExpP += BigInt(pkgAdd.custom_expenses_total_paise);
   const combinedAddP = totalDayAddP + pkgAddP;
   const pkgNightP = parseToScaledBigInt(packageNightCharge, '0', 2);
   totalNightP += pkgNightP;
@@ -726,8 +779,9 @@ export function calculateMultiDayTour(
   return {
     days: calculatedDays,
     days_count: actualDaysCount,
+    total_segment_days: totalSegmentDays,
     min_billing_days: minDays,
-    chargeable_days: Math.max(actualDaysCount, minDays),
+    chargeable_days: actualDaysCount === 0 ? 0 : Math.max(effectiveDays, minDays),
     min_day_adjustment: paiseToNumber(minDayAdjP),
     min_day_adjustment_paise: Number(minDayAdjP),
     min_day_adjustment_detail: minDayAdjDetail,
@@ -741,6 +795,10 @@ export function calculateMultiDayTour(
     extra_distance_km: paiseToNumber(totalExtraP),
     base_rental: paiseToNumber(totalBaseP),
     base_rental_paise: Number(totalBaseP),
+    rent_charge_total: paiseToNumber(totalRentChargeP),
+    rent_charge_total_paise: Number(totalRentChargeP),
+    distance_charge_total: paiseToNumber(totalDistanceChargeP),
+    distance_charge_total_paise: Number(totalDistanceChargeP),
     extra_km_charge: paiseToNumber(totalExtraChgP),
     extra_km_charge_paise: Number(totalExtraChgP),
     fuel_charge: paiseToNumber(totalFuelP),
@@ -768,6 +826,8 @@ export function calculateMultiDayTour(
     additional_fee_total_paise: Number(totalAdditionalFeeP),
     other_total: paiseToNumber(totalOtherP),
     other_total_paise: Number(totalOtherP),
+    custom_expenses_total: paiseToNumber(totalCustomExpP),
+    custom_expenses_total_paise: Number(totalCustomExpP),
     discount_amount: paiseToNumber(totalDayDiscountP + appliedPkgDiscountP),
     discount_amount_paise: Number(totalDayDiscountP + appliedPkgDiscountP),
     package_discount: paiseToNumber(appliedPkgDiscountP),

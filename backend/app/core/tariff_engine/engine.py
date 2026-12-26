@@ -150,7 +150,24 @@ def _normalize_additional_charges(raw: dict[str, Any] | None) -> tuple[dict[str,
     additional = round_curr(to_decimal(raw.get("additional")))
     other = round_curr(to_decimal(raw.get("other")))
     other_label = str(raw.get("other_label") or "Other Expenses").strip()[:80] or "Other Expenses"
-    total = round_curr(toll + parking + permit + additional + other)
+
+    custom_list: list[dict[str, Any]] = []
+    custom_total = Decimal("0.00")
+    for idx, item in enumerate(raw.get("custom_expenses") or []):
+        if not isinstance(item, dict):
+            continue
+        amt = round_curr(to_decimal(item.get("amount")))
+        lbl = str(item.get("label") or f"Expense {idx + 1}").strip()[:80] or f"Expense {idx + 1}"
+        item_id = str(item.get("id") or f"exp-{idx + 1}").strip()[:80]
+        custom_total = round_curr(custom_total + amt)
+        custom_list.append({
+            "id": item_id,
+            "label": lbl,
+            "amount": float(amt),
+            "amount_paise": to_paise(amt),
+        })
+
+    total = round_curr(toll + parking + permit + additional + other + custom_total)
     breakdown = {
         "toll": float(toll),
         "toll_paise": to_paise(toll),
@@ -163,6 +180,9 @@ def _normalize_additional_charges(raw: dict[str, Any] | None) -> tuple[dict[str,
         "other": float(other),
         "other_paise": to_paise(other),
         "other_label": other_label,
+        "custom_expenses": custom_list,
+        "custom_expenses_total": float(custom_total),
+        "custom_expenses_total_paise": to_paise(custom_total),
         "total": float(total),
         "total_paise": to_paise(total),
     }
@@ -196,11 +216,13 @@ def calculate_trip_tariff(
     tariff_method: str = "day_rent",
     day_rent: Any = 0,
     included_km: Any = 250,
+    included_km_scope: str = "per_day",
     extra_km_rate: Any = 0,
     km_rate: Any = 0,
     min_km_per_day: Any = 250,
     fuel_cost_per_km: Any = 0,
     driver_bata: Any = 0,
+    bata_days: int | None = None,
     driver_bata_mode: str = "daily",
     manual_driver_bata_total: Any = 0,
     legacy_sub_method: Any = None,
@@ -222,7 +244,10 @@ def calculate_trip_tariff(
     chargeable_days = max(t_days, min_days)
 
     rent_per_day = round_curr(to_decimal(day_rent))
-    inc_km_per_day = round_curr(to_decimal(included_km, default="250.00"))
+    inc_km_val = round_curr(to_decimal(included_km, default="250.00"))
+    inc_scope = str(included_km_scope or "per_day").strip().lower()
+    if inc_scope not in ("per_day", "per_trip"):
+        inc_scope = "per_day"
     extra_rate = round_curr(to_decimal(extra_km_rate))
     base_km_rate = round_curr(to_decimal(km_rate))
     t_type = str(trip_type or "round_trip").strip().lower()
@@ -240,6 +265,13 @@ def calculate_trip_tariff(
     bata_mode = str(driver_bata_mode or "daily").strip().lower()
     if bata_mode not in ("daily", "total"):
         bata_mode = "daily"
+    if bata_days is None or bata_days == "":
+        effective_bata_days = chargeable_days
+    else:
+        try:
+            effective_bata_days = max(0, int(bata_days))
+        except (ValueError, TypeError):
+            effective_bata_days = chargeable_days
     manual_bata_amt = round_curr(to_decimal(manual_driver_bata_total))
     night_amt = round_curr(to_decimal(night_charge))
     raw_discount = round_curr(to_decimal(discount))
@@ -247,9 +279,9 @@ def calculate_trip_tariff(
 
     add_breakdown, add_total = _normalize_additional_charges(additional_charges)
 
-    method = str(tariff_method or "day_rent_fuel").strip().lower()
+    method = str(tariff_method or "day_rent").strip().lower()
     if method not in SUPPORTED_METHODS:
-        method = "day_rent_fuel"
+        method = "day_rent"
 
     included_distance = Decimal("0.00")
     min_billable_distance = Decimal("0.00")
@@ -258,22 +290,24 @@ def calculate_trip_tariff(
     base_rental = Decimal("0.00")
     extra_km_charge = Decimal("0.00")
     fuel_charge = Decimal("0.00")
-    # Mutually exclusive: daily mode = chargeable_days * driver_bata; total mode = manual_driver_bata_total.
+    # Mutually exclusive: daily mode = effective_bata_days * driver_bata; total mode = manual_driver_bata_total.
     bata_total = (
         round_curr(manual_bata_amt)
         if bata_mode == "total"
-        else round_curr(bata_per_day * chargeable_days)
+        else round_curr(bata_per_day * effective_bata_days)
     )
     bata_formula_piece = (
         f"({format_indian_currency(bata_total)} Bata Manual Total)"
         if bata_mode == "total"
-        else f"({chargeable_days} day(s) × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)} Bata)"
+        else f"({effective_bata_days} day(s) × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)} Bata)"
     )
     bata_explanation_line = (
         f"Driver batta (manual total): {format_indian_currency(bata_total)}"
         if bata_mode == "total"
-        else f"Driver batta: {chargeable_days} × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)}"
+        else f"Driver batta: {effective_bata_days} × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)}"
     )
+    # Alias kept for existing legacy formula branches
+    inc_km_per_day = inc_km_val
     is_manual_override = False
     legacy_applied = None
     explanation_lines: list[str] = []
@@ -289,7 +323,7 @@ def calculate_trip_tariff(
         method_label = "KM-Wise Calculation"
         method_explanation = (
             f"Total distance ({_format_km(km)} km) × {format_indian_currency(per_km_rate)}/km "
-            f"+ driver batta ({'manual total' if bata_mode == 'total' else f'{chargeable_days} day(s)'}) "
+            f"+ driver batta ({'manual total' if bata_mode == 'total' else f'{effective_bata_days} day(s)'}) "
             "+ applicable expenses."
         )
         explanation_lines.extend([
@@ -310,7 +344,7 @@ def calculate_trip_tariff(
         method_explanation = (
             f"Vehicle rent for {chargeable_days} day(s) + fuel charges ({_format_km(km)} km × "
             f"{format_indian_currency(fuel_rate)}/km) + driver batta "
-            f"({'manual total' if bata_mode == 'total' else f'{chargeable_days} day(s)'}) + applicable expenses."
+            f"({'manual total' if bata_mode == 'total' else f'{effective_bata_days} day(s)'}) + applicable expenses."
         )
         explanation_lines.extend([
             f"Duration: {chargeable_days} day(s) | Total distance: {_format_km(km)} KM",
@@ -325,7 +359,12 @@ def calculate_trip_tariff(
         ]
 
     elif method in ("day_rent", "hybrid"):
-        included_distance = round_curr(inc_km_per_day * chargeable_days)
+        included_distance = (
+            round_curr(inc_km_val)
+            if inc_scope == "per_trip"
+            else round_curr(inc_km_val * chargeable_days)
+        )
+        scope_label = "entire trip" if inc_scope == "per_trip" else f"{chargeable_days} day(s) × {_format_km(inc_km_val)} KM"
         extra_distance = round_curr(max(Decimal("0.00"), km - included_distance))
         base_rental = round_curr(rent_per_day * chargeable_days)
         extra_km_charge = round_curr(extra_distance * extra_rate)
@@ -338,32 +377,32 @@ def calculate_trip_tariff(
         )
         explanation_lines.extend([
             f"Total distance: {_format_km(km)} KM",
-            f"Included distance: {_format_km(included_distance)} KM ({chargeable_days} day(s) × {_format_km(inc_km_per_day)} KM)",
+            f"Included distance: {_format_km(included_distance)} KM ({scope_label})",
             f"Extra distance: {_format_km(extra_distance)} KM",
             f"Base rental: {chargeable_days} × {format_indian_currency(rent_per_day)} = {format_indian_currency(base_rental)}",
             f"Extra KM charges: {_format_km(extra_distance)} × {format_indian_currency(extra_rate)} = {format_indian_currency(extra_km_charge)}",
-            f"Driver bata: {chargeable_days} × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)}",
+            bata_explanation_line,
         ])
         if extra_distance > Decimal("0.00"):
             method_explanation = (
                 f"Total distance ({_format_km(km)} km) exceeds included limit ({_format_km(included_distance)} km "
-                f"for {chargeable_days} chargeable day(s)). Extra KM rate applies ONLY to "
+                f"— {scope_label}). Extra KM rate applies ONLY to "
                 f"{_format_km(extra_distance)} km (included KM are never double-charged)."
             )
             formula_parts = [
                 f"({chargeable_days} day(s) × {format_indian_currency(rent_per_day)} = {format_indian_currency(base_rental)} Base)",
                 f"({_format_km(extra_distance)} extra km × {format_indian_currency(extra_rate)} = {format_indian_currency(extra_km_charge)})",
-                f"({chargeable_days} day(s) × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)} Bata)",
+                bata_formula_piece,
             ]
         else:
             method_explanation = (
                 f"Total distance ({_format_km(km)} km) is within included limit ({_format_km(included_distance)} km "
-                f"for {chargeable_days} chargeable day(s)). No extra KM charge applies."
+                f"— {scope_label}). No extra KM charge applies."
             )
             formula_parts = [
                 f"({chargeable_days} day(s) × {format_indian_currency(rent_per_day)} = {format_indian_currency(base_rental)} Base)",
                 "(0 extra km = Rs. 0.00)",
-                f"({chargeable_days} day(s) × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)} Bata)",
+                bata_formula_piece,
             ]
 
     elif method == "per_km_flat":
@@ -555,11 +594,13 @@ def calculate_trip_tariff(
         "extra_distance_km": float(extra_distance),
         "day_rent_per_day": float(rent_per_day),
         "included_km_per_day": float(inc_km_per_day),
+        "included_km_scope": inc_scope,
         "extra_km_rate": float(extra_rate),
         "km_rate": float(per_km_rate),
         "min_km_per_day": float(min_km_day),
         "fuel_cost_per_km": float(fuel_rate),
         "driver_bata_per_day": float(bata_per_day),
+        "bata_days": effective_bata_days,
         "driver_bata_mode": bata_mode,
         "manual_driver_bata_total": float(manual_bata_amt),
         "custom_base_fee": float(custom_base),
@@ -646,22 +687,29 @@ def calculate_multiday_tour(
     total_permit_paise = 0
     total_additional_fee_paise = 0
     total_other_paise = 0
+    total_custom_exp_paise = 0
+    total_distance_charge_paise = 0
+    total_rent_charge_paise = 0
+    total_segment_days = 0
     days_subtotal_paise = 0
 
     for idx, day in enumerate(days_data):
+        seg_days = max(1, int(day.get("trip_days") or 1))
         calc = calculate_trip_tariff(
             actual_km=day.get("actual_km", 0),
             local_sightseeing_km=day.get("local_sightseeing_km", 0),
-            trip_days=1,
+            trip_days=seg_days,
             min_billing_days=1,
-            tariff_method=day.get("tariff_method", "day_rent_fuel"),
+            tariff_method=day.get("tariff_method", "day_rent"),
             day_rent=day.get("day_rent", 0),
             included_km=day.get("included_km", 250),
+            included_km_scope=day.get("included_km_scope", "per_day"),
             extra_km_rate=day.get("extra_km_rate", 0),
             km_rate=day.get("km_rate", 0),
             min_km_per_day=day.get("min_km_per_day", 250),
             fuel_cost_per_km=day.get("fuel_cost_per_km", 0),
             driver_bata=day.get("driver_bata", 0),
+            bata_days=day.get("bata_days"),
             driver_bata_mode=day.get("driver_bata_mode", "daily"),
             manual_driver_bata_total=day.get("manual_driver_bata_total", 0),
             legacy_sub_method=day.get("legacy_sub_method"),
@@ -674,12 +722,17 @@ def calculate_multiday_tour(
         )
 
         day_add = calc["additional_charges"]
+        total_segment_days += seg_days
         total_route_km_paise += to_paise(to_decimal(calc["route_distance_km"]))
         total_sightseeing_km_paise += to_paise(to_decimal(calc["local_sightseeing_km"]))
         total_km_paise += to_paise(to_decimal(calc["total_distance_km"]))
         total_inc_paise += to_paise(to_decimal(calc["included_distance_km"]))
         total_extra_paise += to_paise(to_decimal(calc["extra_distance_km"]))
         total_base_paise += calc["base_rental_paise"]
+        if calc["tariff_method"] in ("km_wise", "per_km", "per_km_flat"):
+            total_distance_charge_paise += calc["base_rental_paise"]
+        else:
+            total_rent_charge_paise += calc["base_rental_paise"]
         total_extra_chg_paise += calc["extra_km_charge_paise"]
         total_fuel_paise += calc["fuel_charge_paise"]
         total_bata_paise += calc["driver_bata_total_paise"]
@@ -689,6 +742,7 @@ def calculate_multiday_tour(
         total_permit_paise += day_add["permit_paise"]
         total_additional_fee_paise += day_add["additional_paise"]
         total_other_paise += day_add["other_paise"]
+        total_custom_exp_paise += day_add["custom_expenses_total_paise"]
         total_night_paise += calc["night_charge_paise"]
         total_day_discount_paise += calc["discount_amount_paise"]
         days_subtotal_paise += calc["final_amount_paise"]
@@ -697,6 +751,7 @@ def calculate_multiday_tour(
             {
                 "day_number": int(day.get("day_number") or idx + 1),
                 "title": str(day.get("title") or f"Day {idx + 1}"),
+                "vehicle_name": str(day.get("vehicle_name") or ""),
                 "overnight_halt": str(day.get("overnight_halt") or ""),
                 "stops": day.get("stops") or [],
                 **calc,
@@ -705,7 +760,8 @@ def calculate_multiday_tour(
 
     actual_days_count = len(calculated_days)
     min_days = max(1, int(min_billing_days or 1))
-    extra_min_days = max(0, min_days - actual_days_count)
+    effective_days = total_segment_days if actual_days_count > 0 else 0
+    extra_min_days = max(0, min_days - effective_days) if actual_days_count > 0 else 0
     min_day_adj_paise = 0
     min_day_adj_detail = ""
 
@@ -726,6 +782,10 @@ def calculate_multiday_tour(
         ref_bata_paise = to_paise(ref_bata)
         min_day_adj_paise = (ref_day_paise + ref_bata_paise) * extra_min_days
         total_base_paise += ref_day_paise * extra_min_days
+        if ref["tariff_method"] in ("km_wise", "per_km", "per_km_flat"):
+            total_distance_charge_paise += ref_day_paise * extra_min_days
+        else:
+            total_rent_charge_paise += ref_day_paise * extra_min_days
         total_bata_paise += ref_bata_paise * extra_min_days
         min_day_adj_detail = (
             f"{extra_min_days} minimum billing day(s) added: "
@@ -740,6 +800,7 @@ def calculate_multiday_tour(
     total_permit_paise += pkg_add_breakdown["permit_paise"]
     total_additional_fee_paise += pkg_add_breakdown["additional_paise"]
     total_other_paise += pkg_add_breakdown["other_paise"]
+    total_custom_exp_paise += pkg_add_breakdown["custom_expenses_total_paise"]
     combined_add_paise = total_day_add_paise + pkg_add_paise
     pkg_night_paise = to_paise(round_curr(to_decimal(package_night_charge)))
     total_night_paise += pkg_night_paise
@@ -755,8 +816,9 @@ def calculate_multiday_tour(
     return {
         "days": calculated_days,
         "days_count": actual_days_count,
+        "total_segment_days": total_segment_days,
         "min_billing_days": min_days,
-        "chargeable_days": max(actual_days_count, min_days),
+        "chargeable_days": 0 if actual_days_count == 0 else max(effective_days, min_days),
         "min_day_adjustment": min_day_adj_paise / 100.0,
         "min_day_adjustment_paise": min_day_adj_paise,
         "min_day_adjustment_detail": min_day_adj_detail,
@@ -770,6 +832,10 @@ def calculate_multiday_tour(
         "extra_distance_km": total_extra_paise / 100.0,
         "base_rental": total_base_paise / 100.0,
         "base_rental_paise": total_base_paise,
+        "rent_charge_total": total_rent_charge_paise / 100.0,
+        "rent_charge_total_paise": total_rent_charge_paise,
+        "distance_charge_total": total_distance_charge_paise / 100.0,
+        "distance_charge_total_paise": total_distance_charge_paise,
         "extra_km_charge": total_extra_chg_paise / 100.0,
         "extra_km_charge_paise": total_extra_chg_paise,
         "fuel_charge": total_fuel_paise / 100.0,
@@ -797,6 +863,8 @@ def calculate_multiday_tour(
         "additional_fee_total_paise": total_additional_fee_paise,
         "other_total": total_other_paise / 100.0,
         "other_total_paise": total_other_paise,
+        "custom_expenses_total": total_custom_exp_paise / 100.0,
+        "custom_expenses_total_paise": total_custom_exp_paise,
         "discount_amount": (total_day_discount_paise + applied_pkg_discount_paise) / 100.0,
         "discount_amount_paise": total_day_discount_paise + applied_pkg_discount_paise,
         "package_discount": applied_pkg_discount_paise / 100.0,

@@ -20,15 +20,15 @@ flowchart TB
 - **`config/env.js` & `utils/apiUrl.js`:** Normalizes `VITE_API_BASE_URL` (accepts bare `https://your-backend.onrender.com` or `.../api`).
 - **`hooks/useBackendHealth.js`:** Probes `/api/health` and auto-retries up to 2 times (`12s` delay) during Render Free cold starts.
 - **`pages/` & `App.jsx`:** `DashboardPage` loads eagerly; `OneDayTripPage`, `MultiDayTourPage`, `VehiclesPage`, `TariffSettingsPage`, and `SessionHistoryPage` load via `React.lazy`.
-- **`components/common/`:** Reusable `TariffPanel` (2-method `KM-Wise`/`Day-Rent` selector, mutually exclusive batta mode, compare toggle, expenses, optional `Apply to All Days`), `LocationInput` (global search + manual text + coords), `QuotationPreviewModal`, `PrintableQuotationHeader`, `DistanceBadge`, `MethodBadge`, `CustomerInfoCard`, `ConfirmModal`, `ErrorBoundary`.
+- **`components/common/`:** Reusable `TariffPanel` (2-method `Kilometer-Based` / `Day-Rent-Based` selector, `included_km_scope` toggle, `bata_days`, mutually exclusive batta mode, compare toggle, standard + dynamic `custom_expenses[]`, optional `Apply This Method & Rates to All Days`), `LocationInput` (manual global entry + live OSM Nominatim `Search OSM`, zero predefined chips), `QuotationPreviewModal`, `PrintableQuotationHeader`, `DistanceBadge`, `MethodBadge`, `CustomerInfoCard`, `ConfirmModal`, `ErrorBoundary`.
 - **`services/`:** `apiClient.js` (Axios + direct OSRM fallback), `exportService.js` (ReportLab PDF client + lazy `jsPDF` fallback + unified WhatsApp), `storageService.js` (error-guarded `localStorage` / `sessionStorage`).
-- **`store/`:** Zustand stores (`useOneDayStore`, `useMultiDayStore`, `useVehicleStore`, `useSettingsStore`, `useSessionHistoryStore`, `useThemeStore`) + exact `BigInt` integer-paise `pricingEngine.js`.
+- **`store/`:** Zustand stores (`useOneDayStore` `v3`, `useMultiDayStore` `v3` strictly keyed by stable UUID `activeDayId` with 0 initial days, `useVehicleStore` `v3` with 0 initial predefined vehicles, `useSettingsStore`, `useSessionHistoryStore`, `useThemeStore`) + exact `BigInt` integer-paise `pricingEngine.js`.
 - **`utils/itinerary.js`:** Pure route-pair builder, validation, leg-preservation merge (`mergeLegsPreservingValid`), and `markLegsNeedingRecalcForStop` (never wipes manual leg KM on endpoint edit).
 - **`public/`:** Static assets including `Centered Rithish Tours Logo.png` (no space before `.png`), `_headers`, `_redirects`, `favicon.svg`, `icons.svg`.
 
 ### Backend (`backend/`)
 - **`app/api/routes/`:** Thin REST endpoints (`health`, `vehicles`, `routing`, `calculator`, `exports`) wired via `dependencies.py`.
-- **`app/core/tariff_engine/engine.py`:** Exact `Decimal` (`ROUND_HALF_UP`) calculation engine (`km_wise`, `day_rent_fuel`, plus 7 legacy modes; mutually exclusive batta; separate per-day + package expenses).
+- **`app/core/tariff_engine/engine.py`:** Exact `Decimal` (`ROUND_HALF_UP`) calculation engine (`km_wise`, `day_rent` with `per_day`/`per_trip` included KM, `bata_days`, `custom_expenses[]`, plus 7 legacy modes; mutually exclusive batta; separate per-day + package expenses; `total_segment_days` min-day check; `rent_charge_total` + `distance_charge_total` split).
 - **`app/core/distance_engine/`:** `RoutingProvider` ABC, pooled `OSRMRoutingProvider` with transient retry, `TTLCache` with proactive expiry sweep, loop-safe `AsyncHostThrottler`, and `RoutingService` (2-opt for round-trip & one-way).
 - **`app/core/location_engine/`:** 102-entry offline South India catalog + policy-compliant global `NominatimGeocodingProvider` (extracts `place_id`, `district`, `state`, `country`).
 - **`app/core/security.py`:** LRU rate limiter, safe proxy IP resolution, `128 KB` body-size middleware, security headers & HSTS.

@@ -13,7 +13,7 @@ import { useSessionHistoryStore } from '../store/useSessionHistoryStore';
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', sublabel: 'Overview & Quick Actions', icon: LayoutDashboard },
   { id: 'oneday', label: 'One-Day Trip', sublabel: 'Stops & Day Quotation', icon: Navigation },
-  { id: 'multiday', label: 'Multi-Day Tour', sublabel: 'South India Packages', icon: CalendarDays },
+  { id: 'multiday', label: 'Multi-Day Tour', sublabel: 'Custom Tour Packages', icon: CalendarDays },
   { id: 'vehicles', label: 'Vehicles', sublabel: 'Fleet & Configurable Rates', icon: Car },
   { id: 'tariffs', label: 'Tariff Settings', sublabel: 'Rules, Formulas & Backup', icon: SlidersHorizontal },
   { id: 'history', label: 'Session History', sublabel: 'Current Tab Quotes', icon: History },

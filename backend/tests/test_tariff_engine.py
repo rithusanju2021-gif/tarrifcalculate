@@ -38,6 +38,10 @@ def test_shared_multi_day_parity_cases():
             sum_days_paise + res["min_day_adjustment_paise"] + res["additional_charges_total_paise"]
             == res["final_amount_paise"]
         )
+        assert res["rent_charge_total_paise"] + res["distance_charge_total_paise"] == res["base_rental_paise"]
+        if not case["days"]:
+            assert res["chargeable_days"] == 0
+            assert res["total_segment_days"] == 0
 
 
 def test_indian_currency_grouping():

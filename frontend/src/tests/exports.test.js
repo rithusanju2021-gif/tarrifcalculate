@@ -41,14 +41,44 @@ test('buildLocalWhatsAppText renders one-day Day-Rent with fuel & complete expen
   });
   assert.ok(text.includes('*Total Distance:* 280.50 km'));
   assert.ok(text.includes('Tariff Breakdown (Day-Rent)'));
-  assert.ok(text.includes('Vehicle Rent: ₹6,000.00'));
+  assert.ok(text.includes('Base Rent: ₹6,000.00'));
   assert.ok(text.includes('Fuel Charges: ₹3,506.25'));
-  assert.ok(text.includes('Driver Batta: ₹800.00'));
+  assert.ok(text.includes('Driver Batta (Manual Total): ₹800.00'));
   assert.ok(text.includes('Toll: ₹300.00'));
   assert.ok(text.includes('Parking: ₹120.00'));
   assert.ok(text.includes('Additional Charges: ₹200.00'));
   assert.ok(text.includes('Hill Entry: ₹80.00'));
   assert.ok(text.includes('GRAND TOTAL: ₹11,006.25'));
+});
+
+test('buildLocalWhatsAppText renders Day-Rent included KM scope, extra KM & custom expenses', () => {
+  const calc = calculateTripTariff({
+    actual_km: 620,
+    trip_days: 2,
+    tariff_method: 'day_rent',
+    day_rent: 3000,
+    included_km: 500,
+    included_km_scope: 'per_trip',
+    extra_km_rate: 18,
+    driver_bata: 500,
+    bata_days: 2,
+    additional_charges: { custom_expenses: [{ label: 'Forest Pass', amount: 350 }] },
+  });
+  const text = buildLocalWhatsAppText({
+    title: 'Two-Day Per-Trip Included KM',
+    vehicle_name: 'Custom SUV',
+    is_multiday: false,
+    total_km: calc.total_coverage_km,
+    total_cost: calc.final_amount,
+    details: { calculation: calc },
+  });
+  assert.ok(text.includes('Base Rent: ₹6,000.00'));
+  assert.ok(text.includes('Included KM (entire trip): 500.00 km'));
+  assert.ok(text.includes('Extra KM: 120.00 km'));
+  assert.ok(text.includes('Extra KM Charges: ₹2,160.00'));
+  assert.ok(text.includes('Driver Batta (2 day(s)): ₹1,000.00'));
+  assert.ok(text.includes('Forest Pass: ₹350.00'));
+  assert.ok(text.includes('GRAND TOTAL: ₹9,510.00'));
 });
 
 test('buildLocalWhatsAppText renders multi-day day-wise summary & combined expenses', () => {
@@ -72,8 +102,10 @@ test('buildLocalWhatsAppText renders multi-day day-wise summary & combined expen
     },
   });
   assert.ok(text.includes('*Total Distance:* 450.00 km'));
-  assert.ok(text.includes('Day 1 (KM-Wise, 200.00 km): ₹4,150.00'));
+  assert.ok(text.includes('Day 1 (KM-Based, 200.00 km): ₹4,150.00'));
   assert.ok(text.includes('Day 2 (Day-Rent, 250.00 km): ₹6,600.00'));
+  assert.ok(text.includes('Base Rental Charges: ₹3,000.00'));
+  assert.ok(text.includes('Distance Charges (KM-Based): ₹3,600.00'));
   assert.ok(text.includes('Toll: ₹150.00'));
   assert.ok(text.includes('Parking: ₹100.00'));
   assert.ok(text.includes('Additional Charges: ₹250.00'));

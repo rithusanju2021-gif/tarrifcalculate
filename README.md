@@ -7,36 +7,39 @@ Production-ready, stateless full-stack vehicle distance & tour tariff calculator
 ---
 
 ## 1. Project Overview
-RTTTarrif lets travel operators enter dynamic routes (India or worldwide), compute verified road distances via OpenStreetMap/OSRM with full manual fallback, calculate exact INR tariffs using **two clear calculation methods** (**KM-Wise** and **Day-Rent** with Fuel/KM), mix calculation methods freely across multi-day tour packages, and generate clean, logo-branded PDF, print, and WhatsApp quotations — with zero permanent database and zero mandatory paid APIs.
+RTTTarrif is a **100% user-driven** travel tariff calculator: fresh sessions start completely empty (zero predefined vehicles, destinations, presets, or sample tour days). Operators enter their own vehicles, routes (India or worldwide), road distances (via OpenStreetMap/OSRM with full manual fallback), and rates using **exactly two flexible, combinable calculation methods** (**Kilometer-Based** and **Day-Rent-Based** with configurable per-day or per-trip included KM). Quotations export cleanly to ReportLab PDF, lazy `jsPDF` fallback, A4 browser print, and WhatsApp — with zero permanent database and zero mandatory paid APIs.
 
 ---
 
 ## 2. Core Features
 
-- **Two Clear Tariff Calculation Methods (`KM-Wise` & `Day-Rent`):**
-  - **KM-Wise (`km_wise`):** `(Total Distance × Rate/KM) + Driver Batta + Expenses (+ Night − Discount)`.
-  - **Day-Rent (`day_rent_fuel`):** `(Days × Daily Vehicle Rent) + (Total Distance × Fuel Rate/KM) + Driver Batta + Expenses (+ Night − Discount)`.
+- **100% User-Driven (Zero Predefined Data in UI):**
+  - Fresh load starts with `0` vehicles (`rtt_vehicles_v3`), `0` One-Day stops/presets (`rtt_oneday_session_v3`), `0` Multi-Day tour days (`rtt_multiday_session_v3`), and zero hardcoded location quick chips.
+  - Operators type vehicle names inline or manage their own custom fleet in **Vehicles** (stored in `localStorage`).
+- **Two Flexible, Combinable Tariff Calculation Methods (`Kilometer-Based` & `Day-Rent-Based`):**
+  - **Kilometer-Based (`km_wise`):** `(Total Distance × Rate/KM) + Driver Batta + Expenses (+ Night − Discount)`.
+  - **Day-Rent-Based (`day_rent`):** `(Rental Days × Daily Vehicle Rent) + (max(Total Distance − Included KM, 0) × Extra KM Rate) + Driver Batta + Expenses (+ Night − Discount)`. Configurable **`included_km_scope`**: `per_day` (`Included KM × Rental Days`) or `per_trip` (entire trip).
   - Exact parity between Python `Decimal` (`ROUND_HALF_UP`) and JavaScript `BigInt` integer paise with Indian Lakh/Crore formatting (`₹12,34,567.89`).
   - Full formula reference & worked examples: [`docs/TARIFF_CALCULATIONS.md`](docs/TARIFF_CALCULATIONS.md).
 - **One-Day Trip Calculator:**
-  - Editable starting location, unlimited sightseeing stops, final destination, add/remove/edit/reorder stops, return-to-start toggle, quick destination-to-destination presets, optional OSRM stop-order suggestion, editable **Number of Days**, **KM-Wise** / **Day-Rent** toggle, mutually exclusive **Driver Batta** (`Per Day` vs `Manual Total`), **Local Sightseeing KM**, independent **Total Journey Distance Override**, and itemized expenses (`Additional Charges`, `Toll`, `Parking`, `Other Expenses`).
-- **Multi-Day Tour Package Calculator:**
-  - Unlimited tour days, add/duplicate/delete/reorder days, overnight halts with safe next-day start sync (never copies mismatched coordinates).
-  - **Mixed calculation methods across days:** Configure Day 1 as `KM-Wise`, Day 2 as `Day-Rent`, Day 3 as `KM-Wise`, Day 4 as `Day-Rent`, etc., each with independent rates, batta mode/value, local sightseeing KM, distance override, and **per-day expenses**.
-  - **`Apply This Method & Rates to All Days`** convenience button (copies method, rates, batta mode/value, night charge, and discount while keeping each day's stops, routes, overrides, halt, and per-day expenses intact).
-  - Separate **overall trip-level expenses** aggregated cleanly without double-counting.
+  - Editable starting location, unlimited sightseeing stops, final destination, add/remove/edit/reorder stops, return-to-start toggle, inline custom vehicle name (or saved vehicle dropdown), optional OSRM stop-order suggestion, editable **Rental Days**, **Kilometer-Based** / **Day-Rent-Based** toggle, **`per_day` / `per_trip` Included KM**, **Driver Batta Days** (`0 = none`), mutually exclusive **Driver Batta Mode** (`Per Day × Days` vs `Manual Total`), **Local Sightseeing KM**, independent **Total Journey Distance Override**, standard expenses, and dynamic **`+ Add Expense` (`custom_expenses[]`)**.
+- **Multi-Day Tour Package Calculator (UUID `activeDayId` Fix):**
+  - Unlimited tour days managed strictly by stable unique UUID (`activeDayId`) — **deleting Day 1, any middle day, or the final remaining day** works cleanly without shifting selection or corrupting other days.
+  - Add (creates completely blank days), duplicate, delete, reorder days, overnight halts with safe next-day start sync (never copies mismatched coordinates).
+  - **Mixed calculation methods across segments/days:** Combine `Kilometer-Based` and `Day-Rent-Based` in any order, each with independent `trip_days` (rental days per segment), `bata_days`, `included_km_scope`, optional `vehicleNameOverride`, rates, local sightseeing KM, distance override, and per-day + dynamic custom expenses.
+  - **`Apply This Method & Rates to All Days`** copies method, rates, `included_km_scope`, batta mode/value/`bata_days`, night charge, and discount while keeping each day's stops, routes, overrides, halt, and per-day expenses intact.
+  - Separate **overall trip-level expenses** and custom expenses aggregated cleanly without double-counting (`rent_charge_total + distance_charge_total == base_rental`).
 - **Distance Calculation & Manual Distance Entry:**
-  - Instant offline autocomplete from a 102-entry South India catalog (districts, cities, pilgrimage towns, airports, railway stations, bus terminals — never calls Nominatim on keystroke).
-  - Explicit **global** Nominatim `Search OSM` lookup (no country lock; preserves `place_id`, `district`, `state`, `country`).
+  - Manual global location entry (`Add`) always works without autocomplete; explicit **`Search OSM`** runs throttled, cached **global** Nominatim lookup (no country lock; preserves `place_id`, `district`, `state`, `country`).
   - Strict OSRM road distances (`LIVE`, `CACHED`, `MANUAL`, `MIXED`, `PARTIAL`, `UNAVAILABLE`, `TOTAL_OVERRIDE`, `NEEDS_RECALCULATION`) — **never substitutes straight-line distance**.
   - Editing a stop preserves manual distance on touching legs (`NEEDS_RECALCULATION`) and leaves unrelated manual legs untouched; per-leg `Recalc`, manual leg KM, **Local Sightseeing KM**, and independent **Total Journey Distance Override** never block quoting when external APIs fail.
-  - Falls back to direct client-side OSRM when the backend sleeps or `> 30` stops are entered; deduplicates in-flight route requests.
+  - Falls back to direct client-side OSRM when the backend sleeps or `> 30` stops are entered; deduplicates in-flight route requests and cancels requests belonging to deleted days.
 - **Driver Batta & Additional Expenses:**
-  - Mutually exclusive `driver_bata_mode`: **Per Day** (`chargeable_days × driver_bata`) or **Manual Total** (`manual_driver_bata_total` once) — never both simultaneously.
-  - Tracks **Additional Charges**, **Toll**, **Parking**, **State Permit** (optional/legacy), and **Other Expenses** (custom label), plus optional **Night Charge** and **Discount**.
+  - Mutually exclusive `driver_bata_mode`: **Per Day × Days** (`bata_days × driver_bata`, supports `bata_days = 0`) or **Manual Total** (`manual_driver_bata_total` once) — never both simultaneously.
+  - Tracks **Toll**, **Parking**, **Other Expenses** (custom label), dynamic **`custom_expenses[]`** (`<= 30` items), optional/legacy **State Permit** & **Additional**, plus **Night Charge** and **Discount**.
 - **Vehicle Management:**
-  - 8 starter vehicles (Swift Dzire, Toyota Etios, Maruti Ertiga, Toyota Innova, Innova Crysta, Tempo Traveller 12- & 17-seater, Force Urbania) defaulting to `day_rent_fuel` (One-Day) and `km_wise` (Multi-Day).
-  - Search, add, edit, duplicate, activate/deactivate, delete, and side-by-side `KM-Wise` vs `Day-Rent` tariff comparison modal.
+  - Starts empty on fresh load (`rtt_vehicles_v3`); operators add, edit, duplicate, activate/deactivate, search, delete, clear all, and compare `Kilometer-Based` vs `Day-Rent-Based` rates inside the editor.
+  - Note: backend `/api/vehicles/defaults` and the 102-entry local catalog remain on disk strictly for API backward compatibility & regression parity checks (`CATALOG_PARITY_OK: 102`).
 - **PDF Quotations, Logo, Browser Print & WhatsApp:**
   - Branded Quotation Preview modal, backend **ReportLab** A4 PDF (`POST /api/exports/pdf`), lazy-loaded **jsPDF** client fallback, `@media print` A4 output, unified WhatsApp text with day-wise summaries and itemized expenses, and India `+91` `wa.me` links.
   - Embeds the official logo centered on Page 1 and repeated in the header of Pages 2+ with preserved aspect ratio and compact pagination (zero Page 1 voids, zero orphan Grand Total banners, zero blank trailing print pages).
@@ -103,7 +106,7 @@ RTTTarrif/
 │   │   ├── services/          # apiClient, exportService (ReportLab + lazy jsPDF), storageService
 │   │   ├── store/             # pricingEngine (BigInt) + Zustand stores
 │   │   ├── styles/            # index.css (responsive + @media print)
-│   │   ├── tests/             # 27 Node test runner tests
+│   │   ├── tests/             # 28 Node test runner tests
 │   │   ├── utils/             # apiUrl, itinerary, locationSearch, validators
 │   │   ├── App.jsx
 │   │   └── main.jsx
@@ -129,7 +132,7 @@ RTTTarrif/
 │   │   ├── config.py          # Env config + startup validation + CORS regex guard
 │   │   ├── main.py            # FastAPI app factory & request logging
 │   │   └── worker.py          # Optional Worker adapter entrypoint
-│   ├── tests/                 # 35 pytest tests + parity_cases.json
+│   ├── tests/                 # 36 pytest tests + parity_cases.json
 │   ├── .env.example
 │   ├── pyproject.toml
 │   ├── README.md
@@ -229,9 +232,9 @@ Full schemas & validation rules: [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENT
 | `POST` | `/api/routing/leg` | Single road-distance leg via OSRM (+ optional alternatives) |
 | `POST` | `/api/routing/multi` | Multi-stop road distance (`2..30` stops, `<= 60` manual overrides) |
 | `POST` | `/api/routing/optimize` | Suggests 2-opt stop order via OSRM table (non-destructive) |
-| `POST` | `/api/calculator/oneday` | Exact `Decimal` calculation (`km_wise`, `day_rent_fuel`, + 7 legacy) |
+| `POST` | `/api/calculator/oneday` | Exact `Decimal` calculation (`km_wise`, `day_rent` + `included_km_scope`/`bata_days`/`custom_expenses`, + 7 legacy) |
 | `POST` | `/api/calculator/compare` | Side-by-side comparison across all 9 supported methods |
-| `POST` | `/api/calculator/multiday` | Per-day mixed calculation (`1..90` days), per-day + package expenses |
+| `POST` | `/api/calculator/multiday` | Per-day mixed calculation (`0..90` segments), `trip_days`, `bata_days`, per-day + package `custom_expenses` |
 | `POST` | `/api/exports/pdf` | A4 ReportLab PDF quotation (logo, day cards, expense summary, Grand Total) |
 | `POST` | `/api/exports/whatsapp` | Unified WhatsApp quotation text with 2-decimal KM & day summaries |
 
@@ -257,12 +260,14 @@ Full report & Test 1–12 matrix: [`docs/TESTING.md`](docs/TESTING.md).
 ```
 
 Latest verified results:
-- **Backend `pytest`:** `35 passed, 2 warnings` (`4.04s`; pre-existing FastAPI/Starlette deprecation warnings)
-- **Frontend `npm test`:** `27 passed, 0 failed` (`266.37ms`)
-- **Frontend `oxlint`:** `0 warnings, 0 errors` (`48` files)
-- **Frontend `vite build`:** Passed (`1.05s`)
+- **Backend `pytest`:** `36 passed, 2 warnings` (`4.16s`; pre-existing FastAPI/Starlette deprecation warnings)
+- **Frontend `npm test`:** `28 passed, 0 failed` (`259.83ms`)
+- **Frontend `oxlint`:** `0 warnings, 0 errors` (`48` files, `112ms`)
+- **Frontend `vite build`:** Passed (`814ms`)
 - **Catalog parity:** `102 === 102` Python ↔ JS entries
-- **PDF & Chrome UI verification:** ReportLab 1-page One-Day PDF (`1` page), ReportLab 10-day mixed PDF (`3` balanced pages), Chrome `@media print` 4-day PDF (`1` page, zero blank trailing Page 2), and headless Chrome overflow checks (`320/320`, `375/375`, `768/761`, `1366/1359` — zero console/page errors).
+- **Dist check:** `DIST_CHECK_OK`
+- **Live Chrome E2E (`verify_v5_e2e.mjs`):** `ALL_V5_E2E_PASSED` (clean-slate `0 / 0` vehicles & `0` days, One-Day stop CRUD & `per_trip`/`per_day`/`bata_days=0`/custom expenses, Multi-Day 4-day mix + Delete Day 1 + Delete Day 3 + add Day + cross-day check + delete all to `0`, Preview modal logo OK, overflow `320/320`, `375/375`, `768/761`, `1366/1359`, `consoleErrors: []`, `pageErrors: []`).
+- **PDF & print visual checks:** ReportLab One-Day (`1` page, `Rs. 9,710.00`), ReportLab 9-segment mixed (`2` balanced pages, `Rs. 44,510.00`), Chrome `@media print` 3-segment mixed (`1` A4 page, zero blank trailing Page 2, `₹11,860.00`).
 
 ---
 

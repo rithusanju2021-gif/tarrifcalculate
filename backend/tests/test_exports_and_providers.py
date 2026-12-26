@@ -37,14 +37,44 @@ def test_whatsapp_oneday_two_methods_and_complete_breakdown():
     })
     assert "*Total Distance:* 280.50 km" in text
     assert "Tariff Breakdown (Day-Rent)" in text
-    assert "Vehicle Rent: ₹6,000.00" in text
+    assert "Base Rent: ₹6,000.00" in text
     assert "Fuel Charges: ₹3,506.25" in text
-    assert "Driver Batta: ₹800.00" in text
+    assert "Driver Batta (Manual Total): ₹800.00" in text
     assert "Toll: ₹300.00" in text
     assert "Parking: ₹120.00" in text
     assert "Additional Charges: ₹200.00" in text
     assert "Hill Entry: ₹80.00" in text
     assert "GRAND TOTAL: ₹11,006.25" in text
+
+
+def test_whatsapp_day_rent_included_km_and_custom_expenses():
+    calc = calculate_trip_tariff(
+        actual_km=620,
+        trip_days=2,
+        tariff_method="day_rent",
+        day_rent=3000,
+        included_km=500,
+        included_km_scope="per_trip",
+        extra_km_rate=18,
+        driver_bata=500,
+        bata_days=2,
+        additional_charges={"custom_expenses": [{"label": "Forest Pass", "amount": 350}]},
+    )
+    text = format_whatsapp_quotation({
+        "title": "Two-Day Per-Trip Included KM",
+        "vehicle_name": "Custom SUV",
+        "is_multiday": False,
+        "total_km": calc["total_coverage_km"],
+        "total_cost": calc["final_amount"],
+        "details": {"calculation": calc},
+    })
+    assert "Base Rent: ₹6,000.00" in text
+    assert "Included KM (entire trip): 500.00 km" in text
+    assert "Extra KM: 120.00 km" in text
+    assert "Extra KM Charges: ₹2,160.00" in text
+    assert "Driver Batta (2 day(s)): ₹1,000.00" in text
+    assert "Forest Pass: ₹350.00" in text
+    assert "GRAND TOTAL: ₹9,510.00" in text
 
 
 def test_whatsapp_multiday_includes_day_wise_and_combined_expenses():
@@ -68,8 +98,10 @@ def test_whatsapp_multiday_includes_day_wise_and_combined_expenses():
         },
     })
     assert "*Total Distance:* 450.00 km" in text
-    assert "Day 1 (KM-Wise, 200.00 km): ₹4,150.00" in text
+    assert "Day 1 (KM-Based, 200.00 km): ₹4,150.00" in text
     assert "Day 2 (Day-Rent, 250.00 km): ₹6,600.00" in text
+    assert "Base Rental Charges: ₹3,000.00" in text
+    assert "Distance Charges (KM-Based): ₹3,600.00" in text
     assert "Toll: ₹150.00" in text
     assert "Parking: ₹100.00" in text
     assert "Additional Charges: ₹250.00" in text

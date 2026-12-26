@@ -128,21 +128,21 @@ export default function TariffSettingsView() {
         </div>
         <div className="grid-form-2">
           <div className="card-inset">
-            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method A: KM-Wise</span>
+            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method A: Kilometer-Based</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(Total KM × Rate/KM) + Driver Batta + Additional + Toll + Parking + Other Expenses</code>
+              <code>(Total KM × Rate/KM) + (Bata/Day × Bata Days) + Toll + Parking + Other/Custom Expenses</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Driver Batta supports either Per-Day × Days or a Manual Total (never both together).
+              Supports 0 driver bata days, manual total bata override, and unlimited user-defined expenses.
             </p>
           </div>
           <div className="card-inset">
-            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method B: Day-Rent</span>
+            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method B: Day-Rent-Based</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(Days × Daily Rent) + (Total KM × Fuel Rate/KM) + Driver Batta + Additional + Toll + Parking + Other Expenses</code>
+              <code>(Daily Rent × Rental Days) + (max(0, Total KM − Included KM) × Extra KM Rate) + Driver Batta + Expenses</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Multi-day tours can mix KM-Wise and Day-Rent freely on each day.
+              Included KM can apply <strong>Per Day</strong> (× rental days) or to the <strong>Entire Trip</strong>. Multi-day tours can mix both methods freely.
             </p>
           </div>
         </div>

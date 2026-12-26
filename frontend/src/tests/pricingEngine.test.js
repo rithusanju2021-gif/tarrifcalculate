@@ -38,6 +38,15 @@ test('Multi-day parity matches Python backend Decimal engine down to the exact p
       res.final_amount_paise,
       `Sum invariant failed in ${tc.name}`
     );
+    assert.equal(
+      res.rent_charge_total_paise + res.distance_charge_total_paise,
+      res.base_rental_paise,
+      `Rent+Distance split failed in ${tc.name}`
+    );
+    if (tc.days.length === 0) {
+      assert.equal(res.chargeable_days, 0);
+      assert.equal(res.total_segment_days, 0);
+    }
   }
 });
 

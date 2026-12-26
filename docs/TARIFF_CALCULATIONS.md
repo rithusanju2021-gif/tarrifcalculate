@@ -18,60 +18,67 @@ Before pricing runs, the authoritative distance is resolved as:
 ## 2. Primary User-Facing Calculation Methods
 
 The UI exposes **exactly two calculation methods** for both One-Day trips and Multi-Day tour packages. Older saved configs normalize via `normalizeToTwoMethods()`:
-- `km_wise`, `per_km`, `per_km_flat` → **`km_wise`**
-- `day_rent_fuel`, `day_rent`, `fixed_daily`, `hybrid`, `custom`, `legacy_fuel` → **`day_rent_fuel`**
+- `km_wise`, `per_km`, `per_km_flat` → **`km_wise`** (*Kilometer-Based / KM-Based*)
+- `day_rent`, `day_rent_fuel`, `fixed_daily`, `hybrid`, `custom`, `legacy_fuel` → **`day_rent`** (*Day-Rent-Based / Day-Rent*)
 
-### Method A: KM-Wise (`km_wise`)
-- **Editable inputs:** Total Distance (KM), Rate per KM (`km_rate`), Number of Days (`trip_days`, min `1`), Driver Batta Mode (`daily` | `total`), Additional Charges (`additional`), Toll (`toll`), Parking (`parking`), Permit (`permit`, optional/legacy), Other Expenses (`other`, `other_label`), Night Charge (`night_charge`), Discount (`discount`).
+### Method A: Kilometer-Based (`km_wise`)
+- **Editable inputs:** Total Distance (KM), Rate per KM (`km_rate`), Driver Batta per Day (`driver_bata`), Driver Batta Days (`bata_days`, `0 = none`), Driver Batta Mode (`daily` | `total`), Manual Total Driver Batta (`manual_driver_bata_total`), Toll (`toll`), Parking (`parking`), Other Expenses (`other`, `other_label`), dynamic user-defined `custom_expenses[]` (`[{ id, label, amount }]`), Permit (`permit`, optional/legacy), Additional (`additional`, optional/legacy), Night Charge (`night_charge`), Discount (`discount`).
 - **Formula:**
   ```text
-  KM Charges (base_rental)   = Total Distance × Rate per KM
-  Fuel Charges (fuel_charge) = 0.00
-  Driver Batta               = (Chargeable Days × Driver Batta/Day)  if mode == "daily"
-                               manual_driver_bata_total               if mode == "total"
-  Expenses Total             = toll + parking + permit + additional + other
-  Gross Total                = KM Charges + Driver Batta + Expenses Total + night_charge
-  Final Total                = max(0.00, Gross Total − min(discount, Gross Total))
+  Distance Charge (base_rental) = Total Distance × Rate per KM
+  Driver Batta                  = (bata_days × Driver Batta/Day)  if mode == "daily"
+                                  manual_driver_bata_total        if mode == "total"
+  Expenses Total                = toll + parking + permit + additional + other + sum(custom_expenses)
+  Gross Total                   = Distance Charge + Driver Batta + Expenses Total + night_charge
+  Final Total                   = max(0.00, Gross Total − min(discount, Gross Total))
   ```
 - **No minimum KM floor** is applied in `km_wise`.
 
-### Method B: Day-Rent (`day_rent_fuel`)
-- **Editable inputs:** Number of Days (`trip_days`, min `1`), Daily Vehicle Rent (`day_rent`), Fuel Charge per KM (`fuel_cost_per_km`), Total Distance (KM), Driver Batta Mode (`daily` | `total`), Additional Charges, Toll, Parking, Permit (optional/legacy), Other Expenses (+ `other_label`), Night Charge, Discount.
+### Method B: Day-Rent-Based (`day_rent`)
+- **Editable inputs:** Daily Vehicle Rent (`day_rent`), Number of Rental Days (`trip_days`, min `1`), Included KM (`included_km`), **Included KM Scope** (`included_km_scope`: `"per_day"` | `"per_trip"`), Extra KM / Fuel Rate (`extra_km_rate`), Total Distance (KM), Driver Batta per Day, Driver Batta Days (`bata_days`, `0 = none`), Driver Batta Mode (`daily` | `total`), standard + dynamic `custom_expenses[]`, Night Charge, Discount.
 - **Formula:**
   ```text
-  Vehicle Rent (base_rental) = Chargeable Days × Daily Vehicle Rent
-  Fuel Charges (fuel_charge) = Total Distance × Fuel Charge per KM
-  Driver Batta               = (Chargeable Days × Driver Batta/Day)  if mode == "daily"
-                               manual_driver_bata_total               if mode == "total"
-  Expenses Total             = toll + parking + permit + additional + other
-  Gross Total                = Vehicle Rent + Fuel Charges + Driver Batta + Expenses Total + night_charge
-  Final Total                = max(0.00, Gross Total − min(discount, Gross Total))
+  Base Rent (base_rental) = Rental Days × Daily Vehicle Rent
+  Included KM             = (Included KM × Rental Days)     if included_km_scope == "per_day"
+                            Included KM                     if included_km_scope == "per_trip"
+  Extra KM                = max(0.00, Total Distance − Included KM)
+  Extra KM Charge         = Extra KM × Extra KM Rate
+  Driver Batta            = (bata_days × Driver Batta/Day)  if mode == "daily"
+                            manual_driver_bata_total        if mode == "total"
+  Expenses Total          = toll + parking + permit + additional + other + sum(custom_expenses)
+  Gross Total             = Base Rent + Extra KM Charge + Driver Batta + Expenses Total + night_charge
+  Final Total             = max(0.00, Gross Total − min(discount, Gross Total))
   ```
-- **No `included_km` switch** occurs in `day_rent_fuel`; fuel is charged linearly across the total distance.
+- Included kilometres are **never double-charged**; `extra_km_rate` applies strictly to kilometres exceeding the configured `per_day` or `per_trip` allowance.
 
 ---
 
 ## 3. Mutually Exclusive Driver Batta Rule
 
-- `driver_bata_mode = "daily"` → charges `chargeable_days × driver_bata` and **ignores** `manual_driver_bata_total`.
-- `driver_bata_mode = "total"` → charges `manual_driver_bata_total` **once** and **ignores** `driver_bata` per day.
+- `driver_bata_mode = "daily"` → charges `bata_days × driver_bata` (supports **`bata_days = 0`**; defaults to `chargeable_days` when omitted) and **ignores** `manual_driver_bata_total`.
+- `driver_bata_mode = "total"` → charges `manual_driver_bata_total` **once** and **ignores** `driver_bata` and `bata_days`.
 - Both values are **never** added together.
-- On Multi-Day minimum billing day adjustments (`extra_min_days > 0`), if Day 1 uses `driver_bata_mode = "total"`, extra minimum days add `0.00` batta so a one-off manual batta is never duplicated.
+- On Multi-Day minimum billing day adjustments (`extra_min_days > 0`), `extra_min_days` compares `min_billing_days` against **`total_segment_days`** (sum of each segment's `trip_days`) so multi-day segments are never double-charged. If Day 1 uses `driver_bata_mode = "total"`, extra minimum days add `0.00` batta.
 
 ---
 
 ## 4. Multi-Day Mixed Calculation & Expense Aggregation
 
-Each day in `calculate_multiday_tour()` / `calculateMultiDayTour()` is evaluated independently (`trip_days = 1`, `min_billing_days = 1`) with its own:
-- `tariff_method` (`km_wise` or `day_rent_fuel`)
-- `day_rent`, `km_rate`, `fuel_cost_per_km`
+Each segment/day in `calculate_multiday_tour()` / `calculateMultiDayTour()` is evaluated independently with its own:
+- `trip_days` (rental days per entry, `>= 1`) and `bata_days` (`>= 0`)
+- `tariff_method` (`km_wise` or `day_rent`)
+- `day_rent`, `included_km`, `included_km_scope` (`"per_day"` | `"per_trip"`), `extra_km_rate`, `km_rate`
 - `driver_bata_mode`, `driver_bata`, `manual_driver_bata_total`
-- `additional_charges` (individual day expenses: `toll`, `parking`, `permit`, `additional`, `other`, `other_label`)
+- optional per-day `vehicle_name` override (`vehicleNameOverride` in UI)
+- `additional_charges` (individual day expenses including `custom_expenses[]`)
 - `night_charge`, `discount`
 
-The **`Apply This Method & Rates to All Days`** button copies the active day's method, rates, batta mode/value, night charge, and discount to every day while preserving each day's stops, routes, distances, local sightseeing KM, overrides, overnight halt, and individual day expenses.
+When **`days = []`** (empty clean slate), `chargeable_days` and `total_segment_days` return `0` and `final_amount_paise` reflects only package-level charges (or `0`).
 
-### Zero-Double-Counting Invariant
+The **`Apply This Method & Rates to All Days`** button copies the active day's method, rates, `included_km_scope`, batta mode/value/`bata_days`, night charge, and discount to every day while preserving each day's stops, routes, distances, local sightseeing KM, overrides, overnight halt, and individual day expenses.
+
+### Zero-Double-Counting Invariants
+- `rent_charge_total_paise + distance_charge_total_paise == base_rental_paise` (including `min_day_adjustment` base additions).
 - `additional_charges_total` / `additional_charges_total_paise` = **package-level expenses only**, preserving:
   ```text
   final_amount_paise == max(0,
@@ -82,41 +89,35 @@ The **`Apply This Method & Rates to All Days`** button copies the active day's m
       - package_discount_paise
   )
   ```
-- Display & export summaries use the combined non-overlapping component totals:
-  - `toll_total` = `sum(day.toll) + package.toll`
-  - `parking_total` = `sum(day.parking) + package.parking`
-  - `permit_total` = `sum(day.permit) + package.permit`
-  - `additional_fee_total` = `sum(day.additional) + package.additional`
-  - `other_total` = `sum(day.other) + package.other`
-  - `day_additional_charges_total` = `sum(day.additional_charges_total)`
-  - `combined_additional_charges_total` = `day_additional_charges_total + additional_charges_total`
-- When day-level and package-level expenses use different `other_label` values, PDF/WhatsApp summaries display `Other Expenses` instead of showing only one label.
+- Combined non-overlapping component totals returned alongside `additional_charges_total`:
+  - `toll_total`, `parking_total`, `permit_total`, `additional_fee_total`, `other_total`, `custom_expenses_total`
+  - `day_additional_charges_total`, `combined_additional_charges_total`
 
 ---
 
 ## 5. Worked Verification Examples (From `parity_cases.json` & Unit Tests)
 
-### Example 1 — One-Day KM-Wise
-- Inputs: `350 km`, `km_rate = ₹18`, `1 day`, daily batta `₹500`, `toll = ₹250`, `parking = ₹100`, `additional = ₹150`, `other = ₹50`
-- Calculation: `6,300.00 (KM) + 500.00 (Batta) + 550.00 (Expenses)` = **`₹7,350.00`** (`735000` paise)
+### Example 1 — One-Day KM-Based (`bata_days = 0`, Custom Expenses)
+- Inputs: `150 km`, `km_rate = ₹16`, `bata = ₹500`, `bata_days = 0`, `custom_expenses = [{ Guide: ₹500 }, { Boat: ₹250.50 }]`
+- Calculation: `2,400.00 (Distance) + 0.00 (Batta) + 750.50 (Custom Expenses)` = **`₹3,150.50`** (`315050` paise)
 
-### Example 2 — Day-Rent with Manual Total Batta (Mutual Exclusivity)
-- Inputs: `280.5 km`, `2 days`, `day_rent = ₹3,000`, `fuel_cost_per_km = ₹12.50`, `driver_bata = ₹999` (ignored), `driver_bata_mode = "total"`, `manual_driver_bata_total = ₹800`, `toll = ₹300`, `parking = ₹120`, `additional = ₹200`, `other = ₹80`
-- Calculation: `6,000.00 (Rent) + 3,506.25 (Fuel) + 800.00 (Manual Total Batta) + 700.00 (Expenses)` = **`₹11,006.25`** (`1100625` paise)
+### Example 2 — Day-Rent with `included_km_scope = "per_trip"`
+- Inputs: `620 km`, `trip_days = 2`, `day_rent = ₹3,000`, `included_km = 500` (`"per_trip"`), `extra_km_rate = ₹18`, `bata = ₹500`, `bata_days = 2`, `custom_expenses = [{ Forest Pass: ₹350 }]`
+- Calculation: `6,000.00 (Base Rent) + 2,160.00 (120 extra km × ₹18) + 1,000.00 (Batta) + 350.00 (Forest Pass)` = **`₹9,510.00`** (`951000` paise)
+- Switching scope to `"per_day"` with `500 km/day` makes Included KM `1,000 km`, Extra KM `0`, reducing the total to **`₹7,350.00`**.
 
-### Example 3 — Four-Day Mixed Tour (`KM-Wise / Day-Rent / KM-Wise / Day-Rent`)
-- Day 1 (`km_wise`): `200 × ₹18 + ₹400 daily + ₹150 toll` = `₹4,150.00`
-- Day 2 (`day_rent_fuel`): `₹3,000 rent + (250 × ₹12 fuel) + ₹550 manual total batta (₹999 ignored) + ₹100 parking` = `₹6,650.00`
-- Day 3 (`km_wise`): `180 × ₹19.50 + ₹600 daily + ₹200 additional` = `₹4,310.00`
-- Day 4 (`day_rent_fuel`): `₹3,200 rent + (220.5 × ₹12.50 fuel) + ₹450 daily + ₹75.50 other` = `₹6,481.75`
-- Package-level expenses: `toll ₹300 + parking ₹150 + additional ₹250 + other ₹100` = `₹800.00`
-- Combined totals: `base_rental ₹13,310.00 + fuel ₹5,756.25 + batta ₹2,000.00 + toll ₹450.00 + parking ₹250.00 + additional ₹450.00 + other ₹175.50` = **`₹22,391.75`** (`2239175` paise)
+### Example 3 — Mixed Segments with Per-Trip Included KM & Custom Expenses
+- Segment 1 (`day_rent`, `trip_days = 2`, `per_trip`): `620 km`, rent `₹3,000 × 2`, incl `500 km`, extra `120 × ₹18`, bata `₹500 × 2`, toll `₹200`, custom `Entry ₹150` = `₹9,510.00`
+- Segment 2 (`km_wise`, `trip_days = 1`): `180 km × ₹15`, `bata_days = 0`, parking `₹80` = `₹2,780.00`
+- `min_billing_days = 3` (`total_segment_days = 3`, so `extra_min_days = 0`)
+- Package custom expense: `Driver Room ₹600.00`
+- Grand Total: `9,510.00 + 2,780.00 + 600.00` = **`₹12,890.00`** (`1289000` paise)
 
 ---
 
 ## 6. Legacy Backward-Compatible Methods (API Only)
 Retained inside `SUPPORTED_METHODS` for existing API clients and regression tests (not exposed in the simplified two-method UI):
-- `day_rent` — Included KM + Extra KM rate
+- `day_rent_fuel` — Chargeable days × Daily rent + Total KM × Fuel rate/KM
 - `per_km` — Minimum KM per day × Per-KM rate
 - `per_km_flat` — Actual KM × Per-KM rate
 - `fixed_daily` — Chargeable days × Daily rent

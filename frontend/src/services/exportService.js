@@ -65,12 +65,12 @@ export function formatKm(val) {
 
 function methodTag(method, fallbackLabel = '') {
   const key = String(method || '').trim().toLowerCase();
-  if (key === 'km_wise' || key === 'per_km' || key === 'per_km_flat') return 'KM-Wise';
+  if (key === 'km_wise' || key === 'per_km' || key === 'per_km_flat') return 'KM-Based';
   if (key === 'day_rent_fuel' || key === 'day_rent' || key === 'fixed_daily' || key === 'hybrid' || key === 'custom' || key === 'legacy_fuel') {
     return 'Day-Rent';
   }
   const low = String(fallbackLabel || '').toLowerCase();
-  if (low.includes('km-wise') || low.includes('per-km') || low.includes('per-kilometre')) return 'KM-Wise';
+  if (low.includes('km-wise') || low.includes('km-based') || low.includes('per-km') || low.includes('per-kilometre') || low.includes('kilometer-based')) return 'KM-Based';
   return 'Day-Rent';
 }
 
@@ -87,6 +87,16 @@ function safeNum(val) {
 }
 
 function extractCharges(raw = {}) {
+  const custom_expenses = [];
+  let customTotal = 0;
+  (raw?.custom_expenses || []).forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const amt = safeNum(item.amount);
+    if (amt <= 0) return;
+    const label = String(item.label || `Custom Expense ${idx + 1}`).trim().slice(0, 80) || `Custom Expense ${idx + 1}`;
+    custom_expenses.push({ label, amount: amt });
+    customTotal += amt;
+  });
   return {
     toll: safeNum(raw?.toll),
     parking: safeNum(raw?.parking),
@@ -94,6 +104,8 @@ function extractCharges(raw = {}) {
     additional: safeNum(raw?.additional),
     other: safeNum(raw?.other),
     other_label: String(raw?.other_label || 'Other Expenses').trim().slice(0, 80) || 'Other Expenses',
+    custom_expenses,
+    custom_expenses_total: Math.round(customTotal * 100) / 100,
   };
 }
 
@@ -110,12 +122,30 @@ function resolveMultidayOtherLabel(days = [], pkg = {}) {
 function collectMultidayExpenses(days = [], summary = {}) {
   const pkg = extractCharges(summary.package_additional_charges);
   const resolvedOtherLabel = resolveMultidayOtherLabel(days, pkg);
-  const hasExplicit = ['toll_total', 'parking_total', 'additional_fee_total', 'other_total', 'permit_total'].some(
+  const allCustom = [];
+  for (const d of days) allCustom.push(...extractCharges(d?.additional_charges).custom_expenses);
+  allCustom.push(...pkg.custom_expenses);
+  const customSum = Math.round(allCustom.reduce((acc, item) => acc + item.amount, 0) * 100) / 100;
+
+  let rent_charge_total = safeNum(summary.rent_charge_total);
+  let distance_charge_total = safeNum(summary.distance_charge_total);
+  if (rent_charge_total === 0 && distance_charge_total === 0 && safeNum(summary.base_rental) > 0) {
+    for (const d of days) {
+      if (methodTag(d.tariff_method, d.method_label) === 'KM-Based') distance_charge_total += safeNum(d.base_rental);
+      else rent_charge_total += safeNum(d.base_rental);
+    }
+  }
+
+  const hasExplicit = ['toll_total', 'parking_total', 'additional_fee_total', 'other_total', 'permit_total', 'custom_expenses_total'].some(
     (k) => k in summary
   );
   if (hasExplicit) {
     return {
       base_rental: safeNum(summary.base_rental),
+      rent_charge_total: Math.round(rent_charge_total * 100) / 100,
+      distance_charge_total: Math.round(distance_charge_total * 100) / 100,
+      included_distance_km: safeNum(summary.included_distance_km),
+      extra_distance_km: safeNum(summary.extra_distance_km),
       extra_km_charge: safeNum(summary.extra_km_charge),
       fuel_charge: safeNum(summary.fuel_charge),
       driver_bata_total: safeNum(summary.driver_bata_total),
@@ -125,6 +155,8 @@ function collectMultidayExpenses(days = [], summary = {}) {
       additional: safeNum(summary.additional_fee_total),
       other: safeNum(summary.other_total),
       other_label: resolvedOtherLabel,
+      custom_expenses: allCustom,
+      custom_expenses_total: 'custom_expenses_total' in summary ? safeNum(summary.custom_expenses_total) : customSum,
       min_day_adjustment: safeNum(summary.min_day_adjustment),
       night_charge: safeNum(summary.night_charge),
       discount_amount: safeNum(summary.discount_amount),
@@ -141,11 +173,15 @@ function collectMultidayExpenses(days = [], summary = {}) {
     other += dc.other;
   }
   const unitemized_additional =
-    toll + parking + permit + additional + other === 0 && safeNum(summary.additional_charges_total) > 0
+    toll + parking + permit + additional + other + customSum === 0 && safeNum(summary.additional_charges_total) > 0
       ? safeNum(summary.additional_charges_total)
       : 0;
   return {
     base_rental: safeNum(summary.base_rental),
+    rent_charge_total: Math.round(rent_charge_total * 100) / 100,
+    distance_charge_total: Math.round(distance_charge_total * 100) / 100,
+    included_distance_km: safeNum(summary.included_distance_km),
+    extra_distance_km: safeNum(summary.extra_distance_km),
     extra_km_charge: safeNum(summary.extra_km_charge),
     fuel_charge: safeNum(summary.fuel_charge),
     driver_bata_total: safeNum(summary.driver_bata_total),
@@ -155,6 +191,8 @@ function collectMultidayExpenses(days = [], summary = {}) {
     additional,
     other,
     other_label: resolvedOtherLabel,
+    custom_expenses: allCustom,
+    custom_expenses_total: customSum,
     min_day_adjustment: safeNum(summary.min_day_adjustment),
     night_charge: safeNum(summary.night_charge),
     discount_amount: safeNum(summary.discount_amount),
@@ -208,22 +246,34 @@ export function buildLocalWhatsAppText(payload) {
     if (calc.method_label || calc.tariff_method || calc.base_rental !== undefined) {
       const mTag = methodTag(calc.tariff_method, calc.method_label);
       const ch = extractCharges(calc.additional_charges);
+      const cDays = calc.chargeable_days || 1;
+      const bDays = calc.bata_days ?? cDays;
       lines.push(`*Tariff Breakdown (${mTag}):*`);
-      lines.push(`- Days: ${calc.chargeable_days || 1}`);
-      if (mTag === 'KM-Wise') {
-        lines.push(`- KM Charges: ₹${formatINR(calc.base_rental)}`);
+      lines.push(`- Days: ${cDays}`);
+      if (mTag === 'KM-Based') {
+        lines.push(`- Distance Charges: ₹${formatINR(calc.base_rental)}`);
       } else {
-        lines.push(`- Vehicle Rent: ₹${formatINR(calc.base_rental)}`);
+        lines.push(`- Base Rent: ₹${formatINR(calc.base_rental)}`);
+        if (safeNum(calc.included_distance_km) > 0) {
+          const scopeTxt = calc.included_km_scope === 'per_trip' ? 'entire trip' : 'per day';
+          lines.push(`- Included KM (${scopeTxt}): ${formatKm(calc.included_distance_km)} km`);
+          lines.push(`- Extra KM: ${formatKm(calc.extra_distance_km)} km`);
+        }
         if (safeNum(calc.fuel_charge) > 0) lines.push(`- Fuel Charges: ₹${formatINR(calc.fuel_charge)}`);
       }
       if (safeNum(calc.extra_km_charge) > 0) lines.push(`- Extra KM Charges: ₹${formatINR(calc.extra_km_charge)}`);
-      lines.push(`- Driver Batta: ₹${formatINR(calc.driver_bata_total)}`);
+      lines.push(
+        calc.driver_bata_mode === 'total'
+          ? `- Driver Batta (Manual Total): ₹${formatINR(calc.driver_bata_total)}`
+          : `- Driver Batta (${bDays} day(s)): ₹${formatINR(calc.driver_bata_total)}`
+      );
       if (ch.toll > 0) lines.push(`- Toll: ₹${formatINR(ch.toll)}`);
       if (ch.parking > 0) lines.push(`- Parking: ₹${formatINR(ch.parking)}`);
       if (ch.permit > 0) lines.push(`- Permit: ₹${formatINR(ch.permit)}`);
       if (ch.additional > 0) lines.push(`- Additional Charges: ₹${formatINR(ch.additional)}`);
       if (ch.other > 0) lines.push(`- ${ch.other_label}: ₹${formatINR(ch.other)}`);
-      if (ch.toll + ch.parking + ch.permit + ch.additional + ch.other === 0 && safeNum(calc.additional_charges_total) > 0) {
+      ch.custom_expenses.forEach((item) => lines.push(`- ${item.label}: ₹${formatINR(item.amount)}`));
+      if (ch.toll + ch.parking + ch.permit + ch.additional + ch.other + ch.custom_expenses_total === 0 && safeNum(calc.additional_charges_total) > 0) {
         lines.push(`- Additional Charges: ₹${formatINR(calc.additional_charges_total)}`);
       }
       if (safeNum(calc.night_charge) > 0) lines.push(`- Night Charge: ₹${formatINR(calc.night_charge)}`);
@@ -245,8 +295,18 @@ export function buildLocalWhatsAppText(payload) {
     }
     const exp = collectMultidayExpenses(days, summary);
     lines.push('*Combined Expense Breakdown:*');
-    lines.push(`- Duration: ${daysCount} day(s) (${chargeableDays} chargeable)`);
-    lines.push(`- Vehicle Rent / KM Charges: ₹${formatINR(exp.base_rental)}`);
+    lines.push(`- Duration: ${daysCount} segment(s) (${chargeableDays} chargeable day(s))`);
+    if (exp.included_distance_km > 0 || exp.extra_distance_km > 0) {
+      lines.push(`- Included KM: ${formatKm(exp.included_distance_km)} km | Extra KM: ${formatKm(exp.extra_distance_km)} km`);
+    }
+    if (exp.rent_charge_total > 0 && exp.distance_charge_total > 0) {
+      lines.push(`- Base Rental Charges: ₹${formatINR(exp.rent_charge_total)}`);
+      lines.push(`- Distance Charges (KM-Based): ₹${formatINR(exp.distance_charge_total)}`);
+    } else if (exp.distance_charge_total > 0) {
+      lines.push(`- Distance Charges (KM-Based): ₹${formatINR(exp.distance_charge_total)}`);
+    } else {
+      lines.push(`- Base Rental Charges: ₹${formatINR(exp.base_rental)}`);
+    }
     if (exp.extra_km_charge > 0) lines.push(`- Extra KM Charges: ₹${formatINR(exp.extra_km_charge)}`);
     if (exp.fuel_charge > 0) lines.push(`- Fuel Charges: ₹${formatINR(exp.fuel_charge)}`);
     lines.push(`- Driver Batta Total: ₹${formatINR(exp.driver_bata_total)}`);
@@ -255,6 +315,7 @@ export function buildLocalWhatsAppText(payload) {
     if (exp.permit > 0) lines.push(`- Permit: ₹${formatINR(exp.permit)}`);
     if (exp.additional > 0) lines.push(`- Additional Charges: ₹${formatINR(exp.additional)}`);
     if (exp.other > 0) lines.push(`- ${exp.other_label}: ₹${formatINR(exp.other)}`);
+    exp.custom_expenses.forEach((item) => lines.push(`- ${item.label}: ₹${formatINR(item.amount)}`));
     if (exp.unitemized_additional > 0) lines.push(`- Additional Charges: ₹${formatINR(exp.unitemized_additional)}`);
     if (exp.min_day_adjustment > 0) lines.push(`- Min Billing Day Adjustment: ₹${formatINR(exp.min_day_adjustment)}`);
     if (exp.night_charge > 0) lines.push(`- Night Charges: ₹${formatINR(exp.night_charge)}`);
@@ -447,18 +508,36 @@ export async function downloadQuotationPdf(payload) {
       y += 12;
       const mTag = methodTag(calc.tariff_method, calc.method_label);
       const ch = extractCharges(calc.additional_charges);
+      const cDays = calc.chargeable_days || 1;
+      const bDays = calc.bata_days ?? cDays;
       writePairRow('Component', 'Amount (INR)', true, [226, 232, 240]);
       writePairRow('Calculation Method', mTag);
-      writePairRow('Number of Days', `${calc.chargeable_days || 1} day(s)`);
+      writePairRow('Number of Days', `${cDays} day(s)`);
       writePairRow('Total Distance', `${formatKm(calc.total_distance_km ?? payload.total_km)} km`, true);
-      writePairRow(mTag === 'KM-Wise' ? 'KM Charges' : 'Vehicle Rent', `Rs. ${formatINR(calc.base_rental)}`);
-      writePairRow('Fuel Charges', `Rs. ${formatINR(calc.fuel_charge)}`);
-      writePairRow(calc.driver_bata_mode === 'total' ? 'Driver Batta (Manual Total)' : 'Driver Batta (Daily)', `Rs. ${formatINR(calc.driver_bata_total)}`);
-      writePairRow('Toll Charges', `Rs. ${formatINR(ch.toll)}`);
-      writePairRow('Parking Charges', `Rs. ${formatINR(ch.parking)}`);
+      if (mTag === 'KM-Based') {
+        writePairRow('Distance Charges', `Rs. ${formatINR(calc.base_rental)}`);
+      } else {
+        writePairRow('Base Rent', `Rs. ${formatINR(calc.base_rental)}`);
+        if (safeNum(calc.included_distance_km) > 0) {
+          const scopeTxt = calc.included_km_scope === 'per_trip' ? 'entire trip' : 'per day';
+          writePairRow(`Included KM (${scopeTxt})`, `${formatKm(calc.included_distance_km)} km`);
+          writePairRow('Extra KM', `${formatKm(calc.extra_distance_km)} km`);
+          writePairRow('Extra KM Charges', `Rs. ${formatINR(calc.extra_km_charge)}`);
+        } else if (safeNum(calc.extra_km_charge) > 0) {
+          writePairRow('Extra KM Charges', `Rs. ${formatINR(calc.extra_km_charge)}`);
+        }
+        if (safeNum(calc.fuel_charge) > 0) writePairRow('Fuel Charges', `Rs. ${formatINR(calc.fuel_charge)}`);
+      }
+      writePairRow(
+        calc.driver_bata_mode === 'total' ? 'Driver Batta (Manual Total)' : `Driver Batta (${bDays} day(s))`,
+        `Rs. ${formatINR(calc.driver_bata_total)}`
+      );
+      if (ch.toll > 0) writePairRow('Toll Charges', `Rs. ${formatINR(ch.toll)}`);
+      if (ch.parking > 0) writePairRow('Parking Charges', `Rs. ${formatINR(ch.parking)}`);
       if (ch.permit > 0) writePairRow('State Permit Charges', `Rs. ${formatINR(ch.permit)}`);
-      writePairRow('Additional Expenses', `Rs. ${formatINR(ch.additional)}`);
-      writePairRow(ch.other_label, `Rs. ${formatINR(ch.other)}`);
+      if (ch.additional > 0) writePairRow('Additional Expenses', `Rs. ${formatINR(ch.additional)}`);
+      if (ch.other > 0) writePairRow(ch.other_label, `Rs. ${formatINR(ch.other)}`);
+      ch.custom_expenses.forEach((item) => writePairRow(item.label, `Rs. ${formatINR(item.amount)}`));
       if (safeNum(calc.night_charge) > 0) writePairRow('Night Charge', `Rs. ${formatINR(calc.night_charge)}`);
       if (safeNum(calc.discount_amount) > 0) writePairRow('Discount', `-Rs. ${formatINR(calc.discount_amount)}`);
       writePairRow('Overall Trip Total', `Rs. ${formatINR(payload.total_cost)}`, true, [248, 250, 252]);
@@ -479,20 +558,28 @@ export async function downloadQuotationPdf(payload) {
         days.forEach((d, idx) => {
           const dNum = d.day_number || idx + 1;
           const mTag = methodTag(d.tariff_method, d.method_label);
+          const segDays = d.chargeable_days || d.trip_days || 1;
+          const bDays = d.bata_days ?? segDays;
           const dc = extractCharges(d.additional_charges);
           const routeStr = extractRoute(d.stops, d.includeReturn);
-          const metaLine = [routeStr ? `Route: ${routeStr}` : '', d.overnight_halt ? `Halt: ${d.overnight_halt}` : ''].filter(Boolean).join(' | ');
+          const metaLine = [d.vehicle_name ? `Vehicle: ${d.vehicle_name}` : '', routeStr ? `Route: ${routeStr}` : '', d.overnight_halt ? `Halt: ${d.overnight_halt}` : ''].filter(Boolean).join(' | ');
           const metaWrapped = metaLine ? doc.splitTextToSize(metaLine, maxW - 12) : [];
 
           const items = [
-            [mTag === 'KM-Wise' ? 'KM Charges' : 'Vehicle Rent', `Rs. ${formatINR(d.base_rental)}`],
+            [mTag === 'KM-Based' ? 'Distance Charges' : `Base Rent (${segDays}d)`, `Rs. ${formatINR(d.base_rental)}`],
+            ...(mTag !== 'KM-Based' && safeNum(d.included_distance_km) > 0
+              ? [[`Included KM (${d.included_km_scope === 'per_trip' ? 'entire trip' : 'per day'}): ${formatKm(d.included_distance_km)} km | Extra: ${formatKm(d.extra_distance_km)} km`, `Rs. ${formatINR(d.extra_km_charge)}`]]
+              : safeNum(d.extra_km_charge) > 0
+                ? [['Extra KM Charges', `Rs. ${formatINR(d.extra_km_charge)}`]]
+                : []),
             ...(safeNum(d.fuel_charge) > 0 ? [['Fuel Charges', `Rs. ${formatINR(d.fuel_charge)}`]] : []),
-            [d.driver_bata_mode === 'total' ? 'Driver Batta (Manual Total)' : 'Driver Batta (Daily)', `Rs. ${formatINR(d.driver_bata_total)}`],
+            [d.driver_bata_mode === 'total' ? 'Driver Batta (Manual Total)' : `Driver Batta (${bDays}d)`, `Rs. ${formatINR(d.driver_bata_total)}`],
             ...(dc.toll > 0 ? [['Toll Charges', `Rs. ${formatINR(dc.toll)}`]] : []),
             ...(dc.parking > 0 ? [['Parking Charges', `Rs. ${formatINR(dc.parking)}`]] : []),
             ...(dc.permit > 0 ? [['State Permit Charges', `Rs. ${formatINR(dc.permit)}`]] : []),
             ...(dc.additional > 0 ? [['Additional Charges', `Rs. ${formatINR(dc.additional)}`]] : []),
             ...(dc.other > 0 ? [[dc.other_label, `Rs. ${formatINR(dc.other)}`]] : []),
+            ...dc.custom_expenses.map((item) => [item.label, `Rs. ${formatINR(item.amount)}`]),
             ...(safeNum(d.night_charge) > 0 ? [['Night Charge', `Rs. ${formatINR(d.night_charge)}`]] : []),
             ...(safeNum(d.discount_amount) > 0 ? [['Discount', `-Rs. ${formatINR(d.discount_amount)}`]] : []),
           ];
@@ -500,7 +587,7 @@ export async function downloadQuotationPdf(payload) {
           ensureSpace(blockHeight);
 
           // Day header row
-          writePairRow(`Day ${dNum}: ${d.title || `Day ${dNum}`}`, `${mTag}  |  ${formatKm(d.total_distance_km)} km`, true, [226, 232, 240]);
+          writePairRow(`Day ${dNum}: ${d.title || `Day ${dNum}`}`, `${mTag}  |  ${segDays}d  |  ${formatKm(d.total_distance_km)} km`, true, [226, 232, 240]);
           if (metaWrapped.length > 0) {
             const mh = metaWrapped.length * 10 + 3;
             doc.setFillColor(248, 250, 252);
@@ -540,17 +627,33 @@ export async function downloadQuotationPdf(payload) {
       doc.text('Complete Expense Breakdown Summary', margin, y);
       y += 12;
       writePairRow('Combined Expense Component', 'Amount (INR)', true, [226, 232, 240]);
-      writePairRow('Trip Duration', `${daysCount} day(s) (${chargeableDays} chargeable)`);
+      writePairRow('Trip Duration', `${daysCount} segment(s) (${chargeableDays} chargeable day(s))`);
       writePairRow('Total Distance', `${formatKm(summary.total_coverage_km ?? summary.total_distance_km ?? payload.total_km)} km`, true);
-      writePairRow('Vehicle Rent / KM Charges', `Rs. ${formatINR(exp.base_rental)}`);
+      if (exp.included_distance_km > 0 || exp.extra_distance_km > 0) {
+        writePairRow(`Included KM: ${formatKm(exp.included_distance_km)} km | Extra KM`, `${formatKm(exp.extra_distance_km)} km`);
+      }
+      if (exp.rent_charge_total > 0 && exp.distance_charge_total > 0) {
+        writePairRow('Base Rental Charges', `Rs. ${formatINR(exp.rent_charge_total)}`);
+        writePairRow('Distance Charges (KM-Based)', `Rs. ${formatINR(exp.distance_charge_total)}`);
+      } else if (exp.distance_charge_total > 0) {
+        writePairRow('Distance Charges (KM-Based)', `Rs. ${formatINR(exp.distance_charge_total)}`);
+      } else {
+        writePairRow('Base Rental Charges', `Rs. ${formatINR(exp.base_rental)}`);
+      }
       if (exp.extra_km_charge > 0) writePairRow('Extra KM Charges', `Rs. ${formatINR(exp.extra_km_charge)}`);
-      writePairRow('Fuel Charges', `Rs. ${formatINR(exp.fuel_charge)}`);
+      if (exp.fuel_charge > 0) writePairRow('Fuel Charges', `Rs. ${formatINR(exp.fuel_charge)}`);
       writePairRow('Driver Batta Total', `Rs. ${formatINR(exp.driver_bata_total)}`);
       writePairRow('Toll Charges', `Rs. ${formatINR(exp.toll)}`);
       writePairRow('Parking Charges', `Rs. ${formatINR(exp.parking)}`);
       if (exp.permit > 0) writePairRow('State Permit Charges', `Rs. ${formatINR(exp.permit)}`);
       writePairRow('Additional Expenses', `Rs. ${formatINR(exp.additional)}`);
       writePairRow(exp.other_label, `Rs. ${formatINR(exp.other)}`);
+      if (exp.custom_expenses_total > 0) {
+        writePairRow(
+          exp.custom_expenses.length === 1 ? exp.custom_expenses[0].label : `Custom Expenses (${exp.custom_expenses.length} items)`,
+          `Rs. ${formatINR(exp.custom_expenses_total)}`
+        );
+      }
       if (exp.unitemized_additional > 0) writePairRow('Other Applicable Charges', `Rs. ${formatINR(exp.unitemized_additional)}`);
       if (exp.min_day_adjustment > 0) writePairRow('Minimum Billing Day Adjustment', `Rs. ${formatINR(exp.min_day_adjustment)}`);
       if (exp.night_charge > 0) writePairRow('Night Charges', `Rs. ${formatINR(exp.night_charge)}`);

@@ -6,11 +6,12 @@ Stateless Python **FastAPI** REST API (`APP_VERSION=3.2.0`) configured for **Ren
 - **Centralized Exact Tariff Engine (`app/core/tariff_engine/engine.py`):**
   - Pure `Decimal` (`ROUND_HALF_UP`) math returning both INR floats and integer `*_paise` fields matching the frontend `BigInt` paise engine identically.
   - **Two primary calculation methods:**
-    - `km_wise`: Total Coverage KM × Rate/KM + Driver Batta + Expenses (+ Night − Discount).
-    - `day_rent_fuel`: Chargeable Days × Daily Rent + Total Coverage KM × Fuel Rate/KM + Driver Batta + Expenses (+ Night − Discount).
-  - **Mutually exclusive Driver Batta:** `driver_bata_mode="daily"` (`days × driver_bata`) or `"total"` (`manual_driver_bata_total` once) — never both.
-  - **Separate expense tracking:** `toll`, `parking`, `permit` (optional/legacy), `additional`, `other` (+ `other_label`) on One-Day trips, per-day Multi-Day entries, and overall package-level charges (`toll_total`, `parking_total`, `permit_total`, `additional_fee_total`, `other_total`, `combined_additional_charges_total`).
-  - Retains 7 legacy calculation modes (`day_rent`, `per_km`, `per_km_flat`, `fixed_daily`, `hybrid`, `legacy_fuel`, `custom`) in `SUPPORTED_METHODS` for backward API compatibility.
+    - `km_wise`: Total Coverage KM × Rate/KM + Driver Batta (`bata_days × rate` or manual total) + Expenses (+ Night − Discount).
+    - `day_rent`: Rental Days × Daily Rent + Extra KM beyond `included_km` (`per_day` or `per_trip` scope) × Extra KM Rate + Driver Batta (`bata_days × rate` or manual total) + Expenses (+ Night − Discount).
+  - **Mutually exclusive Driver Batta:** `driver_bata_mode="daily"` (`bata_days × driver_bata`, supports `bata_days = 0`) or `"total"` (`manual_driver_bata_total` once) — never both.
+  - **Separate expense tracking:** `toll`, `parking`, `permit` (optional/legacy), `additional`, `other` (+ `other_label`), and dynamic `custom_expenses[]` (`<= 30` items) on One-Day trips, per-day Multi-Day entries, and overall package-level charges (`rent_charge_total`, `distance_charge_total`, `toll_total`, `parking_total`, `permit_total`, `additional_fee_total`, `other_total`, `custom_expenses_total`, `combined_additional_charges_total`).
+  - `min_billing_days` checks against `total_segment_days`; empty `days = []` returns `chargeable_days = 0`.
+  - Retains 7 legacy calculation modes (`day_rent_fuel`, `per_km`, `per_km_flat`, `fixed_daily`, `hybrid`, `legacy_fuel`, `custom`) in `SUPPORTED_METHODS` for backward API compatibility.
 - **Distance & Global Location Engine (`app/core/distance_engine/`, `app/core/location_engine/`):**
   - Pooled `httpx.AsyncClient` OSRM provider with transient retry, ≥1.1s per-host throttling, bounded `TTLCache` expiry sweep, and 2-opt stop-order suggestion (round-trip & one-way).
   - 102-entry offline South India catalog for instant `mode=autocomplete` (never hits Nominatim); explicit `mode=search` queries Nominatim globally (no `countrycodes` restriction) and preserves `place_id`, `district`, `state`, and `country`.
@@ -32,7 +33,7 @@ python -m venv venv
 pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-pytest -v   # 35 tests passing (2 pre-existing FastAPI/Starlette deprecation warnings)
+pytest -v   # 36 tests passing (2 pre-existing FastAPI/Starlette deprecation warnings)
 ```
 
 ## Render Settings
