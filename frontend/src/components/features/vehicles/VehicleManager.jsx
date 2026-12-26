@@ -230,7 +230,7 @@ export default function VehicleManager() {
                 </button>
               </div>
 
-              <div className="card-inset" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px', fontSize: '0.79rem' }}>
+              <div className="card-inset" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '7px', fontSize: '0.79rem' }}>
                 <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>DAY RENT</div><strong className="tabular">₹{formatINR(v.tariff.day_rent)}</strong></div>
                 <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>INCLUDED KM</div><strong className="tabular" style={{ color: 'var(--text-gold)' }}>{v.tariff.included_km} km</strong></div>
                 <div><div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>EXTRA / KM</div><strong className="tabular">₹{v.tariff.extra_km_rate}/km</strong></div>
@@ -244,7 +244,7 @@ export default function VehicleManager() {
                 <span className="badge badge-purple">MD: {METHOD_LABELS[v.tariff.multi_day_tariff_method]}</span>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)', gap: '6px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)', gap: '6px' }}>
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <button type="button" className="btn-secondary" style={{ minHeight: '32px', fontSize: '0.76rem', padding: '4px 10px' }} onClick={() => openEdit(v)}>
                     <Edit2 size={12} /> Edit
@@ -271,13 +271,13 @@ export default function VehicleManager() {
               <button type="button" className="btn-icon" onClick={() => setCompareOpen(false)} aria-label="Close comparison"><X size={16} /></button>
             </div>
             <div className="card-inset" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end', marginBottom: '12px' }}>
-              <div style={{ width: '140px' }}>
-                <label className="label-text">Sample Total KM</label>
-                <input type="number" min="0" step="10" className="input-field tabular" value={sampleKm} onChange={(e) => setSampleKm(Math.max(0, Number(e.target.value) || 0))} />
+              <div style={{ flex: '1 1 120px', minWidth: 0 }}>
+                <label className="label-text" htmlFor="cmp-sample-km">Sample Total KM</label>
+                <input id="cmp-sample-km" type="number" min="0" step="10" className="input-field tabular" value={sampleKm} onChange={(e) => setSampleKm(Math.max(0, Number(e.target.value) || 0))} />
               </div>
-              <div style={{ width: '120px' }}>
-                <label className="label-text">Sample Days</label>
-                <input type="number" min="1" step="1" className="input-field tabular" value={sampleDays} onChange={(e) => setSampleDays(Math.max(1, parseInt(e.target.value, 10) || 1))} />
+              <div style={{ flex: '1 1 110px', minWidth: 0 }}>
+                <label className="label-text" htmlFor="cmp-sample-days">Sample Days</label>
+                <input id="cmp-sample-days" type="number" min="1" step="1" className="input-field tabular" value={sampleDays} onChange={(e) => setSampleDays(Math.max(1, parseInt(e.target.value, 10) || 1))} />
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 Computed dynamically from each vehicle&apos;s configured rates (Day-Rent vs Per-KM).
@@ -320,13 +320,15 @@ export default function VehicleManager() {
                 const dr = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'day_rent', ...v.tariff });
                 const pk = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'per_km', ...v.tariff });
                 const fx = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'fixed_daily', ...v.tariff });
+                const hy = calculateTripTariff({ actual_km: sampleKm, trip_days: sampleDays, tariff_method: 'hybrid', ...v.tariff });
                 return (
                   <div key={`mcmp-${v.id}`} className="card-inset" style={{ fontSize: '0.78rem' }}>
-                    <div style={{ fontWeight: 700, marginBottom: '4px' }}>{v.name} ({v.seating_capacity} Seats)</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4px' }}>
+                    <div style={{ fontWeight: 700, marginBottom: '5px' }}>{v.name} ({v.seating_capacity} Seats)</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}>
                       <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>DAY-RENT</div><strong className="tabular">₹{formatINR(dr.final_amount)}</strong></div>
                       <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>PER-KM</div><strong className="tabular">₹{formatINR(pk.final_amount)}</strong></div>
                       <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>FIXED</div><strong className="tabular">₹{formatINR(fx.final_amount)}</strong></div>
+                      <div><div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>HYBRID</div><strong className="tabular">₹{formatINR(hy.final_amount)}</strong></div>
                     </div>
                   </div>
                 );

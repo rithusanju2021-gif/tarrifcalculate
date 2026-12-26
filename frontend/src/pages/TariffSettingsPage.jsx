@@ -129,7 +129,7 @@ export default function TariffSettingsView() {
         <div className="grid-cards">
           <div className="card-inset">
             <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method A: Day-Rent</span>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
               <code>(Days × Rent) + (max(0, Total KM − Included KM) × Extra Rate) + (Days × Bata) + Extra Charges</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
@@ -138,7 +138,7 @@ export default function TariffSettingsView() {
           </div>
           <div className="card-inset">
             <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method B: Per-KM</span>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
               <code>(max(Total KM, Min KM × Days) × Rate) + (Days × Bata) + Extra Charges</code>
             </p>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
@@ -161,7 +161,7 @@ export default function TariffSettingsView() {
       {/* Persistence Matrix & Backup */}
       <div className="card">
         <h2 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '8px' }}>Backup, Restore &amp; Persistence Guide</h2>
-        <div className="data-table-wrap" style={{ marginBottom: '12px' }}>
+        <div className="desktop-only-table data-table-wrap" style={{ marginBottom: '12px' }}>
           <table className="data-table">
             <thead><tr><th>Event</th><th>Active Drafts &amp; Session Quotes</th><th>Fleet Tariffs &amp; Letterhead</th></tr></thead>
             <tbody>
@@ -170,6 +170,20 @@ export default function TariffSettingsView() {
               <tr><td><strong>Browser Restart</strong></td><td>Cleared</td><td>Persists until reset/cleared</td></tr>
             </tbody>
           </table>
+        </div>
+        <div className="mobile-only-cards" style={{ marginBottom: '12px', fontSize: '0.8rem' }}>
+          <div className="card-inset">
+            <strong style={{ color: 'var(--text-heading)' }}>Page Refresh</strong>
+            <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>Drafts: Persists (<code>sessionStorage</code>) • Fleet &amp; Letterhead: Persists (<code>localStorage</code>)</div>
+          </div>
+          <div className="card-inset">
+            <strong style={{ color: 'var(--text-heading)' }}>Tab Closed</strong>
+            <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>Drafts: Cleared automatically • Fleet &amp; Letterhead: Persists (<code>localStorage</code>)</div>
+          </div>
+          <div className="card-inset">
+            <strong style={{ color: 'var(--text-heading)' }}>Browser Restart</strong>
+            <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>Drafts: Cleared • Fleet &amp; Letterhead: Persists until reset/cleared</div>
+          </div>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           <button type="button" className="btn-primary" onClick={handleExportConfig}>

@@ -64,7 +64,7 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
       >
         <div>
           <span className="badge badge-gold" style={{ marginBottom: '6px' }}>Dashboard Overview</span>
-          <h1 style={{ fontSize: '1.38rem', fontWeight: 800, marginBottom: '3px' }}>
+          <h1 style={{ fontSize: 'clamp(1.14rem, 3.6vw, 1.38rem)', fontWeight: 800, marginBottom: '3px' }}>
             Rithish Tours &amp; Travels — Tariff Workspace
           </h1>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', maxWidth: '640px' }}>
@@ -143,7 +143,7 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
       {/* Main Content Grid */}
       <div className="grid-2col-calc">
         {/* Left: Fleet Tariff Snapshot + Recent Quotations */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
               <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Fleet Tariff Overview</h2>
@@ -236,9 +236,9 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
         </div>
 
         {/* Right: Connectivity, Routing Status & Quick Storage */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           <div className="card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
                 <Server size={16} color="var(--accent-gold)" />
                 <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Backend Connectivity</h2>
@@ -248,23 +248,23 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
               </button>
             </div>
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>FastAPI Server</span>
                 <span className={`badge ${backendStatus?.status === 'online' ? 'badge-live' : backendStatus?.status === 'sleeping' ? 'badge-gold' : 'badge-manual'}`}>
                   {backendStatus?.status === 'online' ? `Online (${backendStatus.latencyMs}ms)` : backendStatus?.status === 'sleeping' ? 'Waking Up' : 'Fallback Mode'}
                 </span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>API Version</span>
                 <strong>{backendStatus?.version || '—'}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Permanent Database</span>
                 <strong>None (Stateless)</strong>
               </div>
             </div>
             {backendStatus?.error && (
-              <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '7px' }}>{backendStatus.error}</p>
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '7px', overflowWrap: 'anywhere' }}>{backendStatus.error}</p>
             )}
           </div>
 
@@ -274,18 +274,18 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
               <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Routing &amp; Geocoding Status</h2>
             </div>
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Distance Engine</span>
                 <span className={`badge ${backendStatus?.routingStatus === 'configured' ? 'badge-live' : 'badge-gold'}`}>
                   {backendStatus?.routingStatus === 'configured' ? 'OSRM Ready' : 'Direct OSRM'}
                 </span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Location Search</span>
                 <strong>Catalog + Nominatim</strong>
               </div>
               {backendStatus?.cache?.routes && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}>
                   <span style={{ color: 'var(--text-muted)' }}>Route Cache</span>
                   <strong className="tabular">
                     {backendStatus.cache.routes.entries} routes ({backendStatus.cache.routes.hits} hits)

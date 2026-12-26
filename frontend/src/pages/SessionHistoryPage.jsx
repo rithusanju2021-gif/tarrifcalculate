@@ -113,7 +113,7 @@ export default function SessionHistoryView({ setActiveTab }) {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', gap: '6px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', gap: '6px' }}>
                 <button type="button" className="btn-primary" style={{ minHeight: '34px', fontSize: '0.76rem', padding: '5px 10px' }} onClick={() => handleOpen(entry)}>
                   <ExternalLink size={13} /> Reopen
                 </button>

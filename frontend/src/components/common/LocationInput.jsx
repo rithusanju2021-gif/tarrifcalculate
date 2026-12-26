@@ -211,8 +211,9 @@ export default function LocationInput({
                 top: 'calc(100% + 4px)',
                 left: 0,
                 right: 0,
-                minWidth: 'min(100vw - 40px, 320px)',
-                maxWidth: 'calc(100vw - 32px)',
+                width: '100%',
+                minWidth: 0,
+                maxWidth: 'calc(100vw - 24px)',
                 listStyle: 'none',
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-medium)',
@@ -313,8 +314,8 @@ export default function LocationInput({
       )}
 
       {showQuickChips && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflowX: 'auto', padding: '8px 0 2px' }}>
-          <span style={{ fontSize: '0.69rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', fontWeight: 600 }}>Quick add:</span>
+        <div className="h-scroll-strip" style={{ padding: '8px 0 2px' }}>
+          <span style={{ fontSize: '0.69rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', fontWeight: 600, flexShrink: 0 }}>Quick add:</span>
           {quickHubs.map((hub) => (
             <button
               key={hub.name}
@@ -322,12 +323,13 @@ export default function LocationInput({
               onClick={() => handleSelect(hub)}
               style={{
                 fontSize: '0.72rem',
-                padding: '3px 9px',
+                padding: '4px 9px',
                 borderRadius: 'var(--radius-full)',
                 background: 'var(--bg-surface-elevated)',
                 color: 'var(--text-secondary)',
                 border: '1px solid var(--border-subtle)',
                 whiteSpace: 'nowrap',
+                flexShrink: 0,
               }}
             >
               + {hub.name.split(' (')[0]}

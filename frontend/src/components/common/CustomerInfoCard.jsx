@@ -34,9 +34,9 @@ export default function CustomerInfoCard({
           textAlign: 'left',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <User size={16} color="var(--accent-gold)" />
-          <span style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-heading)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px', minWidth: 0, flex: 1 }}>
+          <User size={16} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
+          <span style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-heading)', minWidth: 0 }}>
             Customer &amp; Trip Information
           </span>
           <span className={`badge ${dateOrderInvalid || paxExceedsVehicle ? 'badge-error' : 'badge-gold'}`} style={{ fontSize: '0.66rem' }}>

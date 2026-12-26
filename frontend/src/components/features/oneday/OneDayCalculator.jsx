@@ -274,7 +274,7 @@ export default function OneDayCalculator() {
           marginBottom: '14px',
         }}
       >
-        <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
             <span className="badge badge-gold">One-Day &amp; Destination-to-Destination</span>
             <DistanceBadge source={isTotalOverridden ? 'TOTAL_OVERRIDE' : (store.routeSource || distSummary.distanceMode)} />
@@ -285,8 +285,8 @@ export default function OneDayCalculator() {
               Chennai Heritage
             </button>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflowX: 'auto', maxWidth: '100%', paddingBottom: '6px' }}>
-            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>Quick D2D:</span>
+          <div className="h-scroll-strip" style={{ paddingBottom: '6px' }}>
+            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>Quick D2D:</span>
             {D2D_QUICK_ROUTES.map((r) => (
               <button
                 key={r.label}
@@ -316,10 +316,10 @@ export default function OneDayCalculator() {
           />
         </div>
 
-        <div style={{ flex: '0 1 260px', width: '100%' }}>
+        <div style={{ flex: '0 1 260px', width: '100%', minWidth: 0 }}>
           <label className="label-text" htmlFor="oneday-vehicle-select">Select Vehicle</label>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-            <Car size={17} color="var(--accent-gold)" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+            <Car size={17} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
             <select
               id="oneday-vehicle-select"
               className="input-field"
@@ -328,7 +328,7 @@ export default function OneDayCalculator() {
                 selectVehicle(e.target.value);
                 store.resetTariffOverrides();
               }}
-              style={{ fontWeight: 600 }}
+              style={{ fontWeight: 600, flex: 1, minWidth: 0 }}
             >
               {activeVehicles.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -393,7 +393,7 @@ export default function OneDayCalculator() {
 
       <div className="grid-2col-calc">
         {/* Left Column */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
           <div className="card no-print">
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
@@ -762,7 +762,7 @@ export default function OneDayCalculator() {
         </div>
 
         {/* Right Column */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
           <TariffPanel
             config={tariffConfig}
             onChangeConfig={store.setTariffOverrides}

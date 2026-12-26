@@ -248,7 +248,7 @@ export default function MultiDayCalculator() {
       />
 
       <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
-        <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
             <span className="badge badge-purple">Multi-Day Tour Planner</span>
             <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>TN • KL • KA • AP • TS • PY</span>
@@ -257,11 +257,11 @@ export default function MultiDayCalculator() {
           <input id="multiday-title" type="text" className="input-field" value={store.tourName} onChange={(e) => store.setTourName(e.target.value)} style={{ fontWeight: 700 }} />
         </div>
 
-        <div style={{ flex: '0 1 260px', width: '100%' }}>
+        <div style={{ flex: '0 1 260px', width: '100%', minWidth: 0 }}>
           <label className="label-text" htmlFor="multiday-vehicle">Vehicle for Tour</label>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-            <Car size={17} color="var(--accent-gold)" />
-            <select id="multiday-vehicle" className="input-field" value={selectedVehicle?.id || ''} onChange={(e) => selectVehicle(e.target.value)} style={{ fontWeight: 600 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+            <Car size={17} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
+            <select id="multiday-vehicle" className="input-field" value={selectedVehicle?.id || ''} onChange={(e) => selectVehicle(e.target.value)} style={{ fontWeight: 600, flex: 1, minWidth: 0 }}>
               {activeVehicles.map((v) => (
                 <option key={v.id} value={v.id}>{v.name} ({v.seating_capacity} Seater {v.vehicle_type})</option>
               ))}
@@ -291,7 +291,7 @@ export default function MultiDayCalculator() {
       )}
 
       {/* Day Tabs */}
-      <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '7px', overflowX: 'auto', maxWidth: '100%', paddingBottom: '10px', marginBottom: '12px' }}>
+      <div className="no-print h-scroll-strip" style={{ gap: '7px', paddingBottom: '10px', marginBottom: '12px' }}>
         {store.days.map((day, idx) => {
           const active = !viewItinerary && idx === store.activeDayIndex;
           const dc = tourTotals.days[idx];
@@ -372,7 +372,7 @@ export default function MultiDayCalculator() {
 
       {/* Editor Grid */}
       <div className="grid-2col-calc">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
           <div className="card no-print">
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -588,7 +588,7 @@ export default function MultiDayCalculator() {
         </div>
 
         {/* Right: Day Tariff + Summary */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
           <TariffPanel
             title={`Day ${store.activeDayIndex + 1} Tariff Rules`}
             config={dayConfig}
@@ -709,26 +709,26 @@ export default function MultiDayCalculator() {
               })}
             </div>
 
-            <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.81rem', marginBottom: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Chargeable Days</span><strong className="tabular">{tourTotals.chargeable_days}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Total / Incl. / Extra KM</span><strong className="tabular">{formatKm(tourTotals.total_distance_km)} / {formatKm(tourTotals.included_distance_km)} / {formatKm(tourTotals.extra_distance_km)}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental Total</span><strong className="tabular">₹{formatINR(tourTotals.base_rental)}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(tourTotals.extra_km_charge)}</strong></div>
+            <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.81rem', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Chargeable Days</span><strong className="tabular">{tourTotals.chargeable_days}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Total / Incl. / Extra KM</span><strong className="tabular">{formatKm(tourTotals.total_distance_km)} / {formatKm(tourTotals.included_distance_km)} / {formatKm(tourTotals.extra_distance_km)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Base Rental Total</span><strong className="tabular">₹{formatINR(tourTotals.base_rental)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Extra KM Charges</span><strong className="tabular">₹{formatINR(tourTotals.extra_km_charge)}</strong></div>
               {tourTotals.fuel_charge > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charges (Legacy M1)</span><strong className="tabular">₹{formatINR(tourTotals.fuel_charge)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Fuel Charges (Legacy M1)</span><strong className="tabular">₹{formatINR(tourTotals.fuel_charge)}</strong></div>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Bata Total</span><strong className="tabular">₹{formatINR(tourTotals.driver_bata_total)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Driver Bata Total</span><strong className="tabular">₹{formatINR(tourTotals.driver_bata_total)}</strong></div>
               {tourTotals.min_day_adjustment > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Min-Day Adjustment</span><strong className="tabular">₹{formatINR(tourTotals.min_day_adjustment)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Min-Day Adjustment</span><strong className="tabular">₹{formatINR(tourTotals.min_day_adjustment)}</strong></div>
               )}
               {tourTotals.night_charge > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Night Charges</span><strong className="tabular">₹{formatINR(tourTotals.night_charge)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Night Charges</span><strong className="tabular">₹{formatINR(tourTotals.night_charge)}</strong></div>
               )}
               {tourTotals.additional_charges_total > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--text-secondary)' }}>Additional Charges</span><strong className="tabular">₹{formatINR(tourTotals.additional_charges_total)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--text-secondary)' }}>Additional Charges</span><strong className="tabular">₹{formatINR(tourTotals.additional_charges_total)}</strong></div>
               )}
               {tourTotals.discount_amount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: 'var(--accent-emerald)' }}>Discount</span><strong className="tabular" style={{ color: 'var(--accent-emerald)' }}>−₹{formatINR(tourTotals.discount_amount)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 8px' }}><span style={{ color: 'var(--accent-emerald)' }}>Discount</span><strong className="tabular" style={{ color: 'var(--accent-emerald)' }}>−₹{formatINR(tourTotals.discount_amount)}</strong></div>
               )}
             </div>
 

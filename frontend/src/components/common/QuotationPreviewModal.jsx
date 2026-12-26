@@ -41,25 +41,15 @@ export default function QuotationPreviewModal({
         </div>
 
         {/* Branded Preview Sheet */}
-        <div
-          style={{
-            background: '#ffffff',
-            color: '#0f172a',
-            border: '1px solid #cbd5e1',
-            borderRadius: '8px',
-            padding: '18px',
-            marginBottom: '14px',
-            fontSize: '0.84rem',
-          }}
-        >
+        <div className="preview-sheet">
           <div style={{ textAlign: 'center', borderBottom: '2px solid #b45309', paddingBottom: '10px', marginBottom: '12px' }}>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f2942' }}>
+            <div style={{ fontSize: 'clamp(1.05rem, 4vw, 1.25rem)', fontWeight: 800, color: '#0f2942' }}>
               {String(company.name || 'Rithish Tours & Travels').toUpperCase()}
             </div>
-            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#b45309' }}>
+            <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#b45309' }}>
               {company.tagline || 'Official Vehicle Distance & Tour Tariff Quotation'}
             </div>
-            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>
+            <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '2px', overflowWrap: 'anywhere' }}>
               {[company.address, company.phone && `Phone: ${company.phone}`, company.email, company.website].filter(Boolean).join(' | ')}
             </div>
           </div>
@@ -75,7 +65,7 @@ export default function QuotationPreviewModal({
 
           {!isMulti ? (
             <>
-              <div className="data-table-wrap" style={{ marginBottom: '12px' }}>
+              <div className="desktop-only-table data-table-wrap" style={{ marginBottom: '12px' }}>
                 <table className="data-table" style={{ color: '#0f172a' }}>
                   <thead>
                     <tr>
@@ -97,6 +87,17 @@ export default function QuotationPreviewModal({
                   </tbody>
                 </table>
               </div>
+              <div className="mobile-only-cards" style={{ marginBottom: '12px' }}>
+                {(details.legs || []).map((leg, i) => (
+                  <div key={`pvm-${i}`} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '8px 10px', fontSize: '0.78rem', color: '#0f172a' }}>
+                    <div style={{ fontWeight: 700, wordBreak: 'break-word' }}>{i + 1}. {leg.from} → {leg.to}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px', marginTop: '2px', color: '#475569' }}>
+                      <span className="tabular" style={{ fontWeight: 700, color: '#92400e' }}>{Number(leg.distance_km || 0).toFixed(2)} km</span>
+                      <span>{leg.source}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
               {calc.explanation_lines?.length > 0 && (
                 <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '10px', marginBottom: '12px' }}>
                   <div style={{ fontWeight: 700, marginBottom: '4px', color: '#0f2942' }}>Calculation Explanation</div>
@@ -108,7 +109,7 @@ export default function QuotationPreviewModal({
             </>
           ) : (
             <>
-              <div className="data-table-wrap" style={{ marginBottom: '12px' }}>
+              <div className="desktop-only-table data-table-wrap" style={{ marginBottom: '12px' }}>
                 <table className="data-table" style={{ color: '#0f172a' }}>
                   <thead>
                     <tr>
@@ -131,6 +132,23 @@ export default function QuotationPreviewModal({
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="mobile-only-cards" style={{ marginBottom: '12px' }}>
+                {(details.days || []).map((d, i) => (
+                  <div key={`pvdm-${i}`} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '8px 10px', fontSize: '0.78rem', color: '#0f172a' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px', fontWeight: 700 }}>
+                      <span>Day {d.day_number || i + 1}</span>
+                      <span className="tabular">₹{formatINR(d.final_amount ?? d.total_cost)}</span>
+                    </div>
+                    <div style={{ wordBreak: 'break-word', color: '#334155', marginTop: '2px' }}>
+                      {(d.stops || []).map((s) => s.name).join(' → ') || d.title}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px', marginTop: '2px', color: '#64748b', fontSize: '0.73rem' }}>
+                      <span>Halt: {d.overnight_halt || '—'}</span>
+                      <span className="tabular">{formatKm(d.total_distance_km ?? d.actual_km)} km</span>
+                    </div>
+                  </div>
+                ))}
               </div>
               {details.summary && (
                 <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '10px', marginBottom: '12px', fontSize: '0.8rem', color: '#334155', display: 'flex', flexDirection: 'column', gap: '3px' }}>
@@ -159,30 +177,30 @@ export default function QuotationPreviewModal({
             </>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0f2942', color: '#ffffff', padding: '10px 14px', borderRadius: '6px', marginBottom: '10px' }}>
-            <span style={{ fontWeight: 700 }}>GRAND TOTAL QUOTATION</span>
-            <span className="tabular" style={{ fontWeight: 800, fontSize: '1.15rem', color: '#fde68a' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px 10px', background: '#0f2942', color: '#ffffff', padding: '10px 14px', borderRadius: '6px', marginBottom: '10px' }}>
+            <span style={{ fontWeight: 700, fontSize: '0.84rem' }}>GRAND TOTAL QUOTATION</span>
+            <span className="tabular" style={{ fontWeight: 800, fontSize: '1.12rem', color: '#fde68a' }}>
               ₹{formatINR(payload.total_cost)}
             </span>
           </div>
 
-          <div style={{ fontSize: '0.73rem', color: '#64748b' }}>
+          <div style={{ fontSize: '0.73rem', color: '#64748b', overflowWrap: 'anywhere' }}>
             <strong>Terms:</strong> {company.terms}
           </div>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end' }}>
-          <button type="button" className="btn-secondary" onClick={onPrint}>
+          <button type="button" className="btn-secondary" style={{ flex: '1 1 120px' }} onClick={onPrint}>
             <Printer size={15} /> Print
           </button>
-          <button type="button" className="btn-secondary" onClick={onCopyWhatsApp}>
+          <button type="button" className="btn-secondary" style={{ flex: '1 1 140px' }} onClick={onCopyWhatsApp}>
             {isCopied ? <Check size={15} color="var(--accent-emerald)" /> : <Copy size={15} />}
             {isCopied ? 'Copied!' : 'Copy WhatsApp'}
           </button>
-          <button type="button" className="btn-secondary" onClick={onOpenWhatsApp}>
+          <button type="button" className="btn-secondary" style={{ flex: '1 1 145px' }} onClick={onOpenWhatsApp}>
             <MessageCircle size={15} color="var(--accent-emerald)" /> Open WhatsApp
           </button>
-          <button type="button" className="btn-primary" onClick={onDownloadPdf} disabled={isDownloadingPdf}>
+          <button type="button" className="btn-primary" style={{ flex: '1 1 145px' }} onClick={onDownloadPdf} disabled={isDownloadingPdf}>
             <FileDown size={15} /> Download PDF
           </button>
         </div>

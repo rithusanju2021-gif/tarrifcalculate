@@ -26,7 +26,7 @@ export default function AppLayout({
           </div>
         )}
 
-        <main style={{ flex: 1, minHeight: 0 }}>{children}</main>
+        <main style={{ flex: 1, minHeight: 0, minWidth: 0 }}>{children}</main>
       </div>
 
       <MobileNav activeTab={activeTab} setActiveTab={setActiveTab} />
