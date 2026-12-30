@@ -1,5 +1,45 @@
 # Changelog — RTTTarrif
 
+## Mandatory Manual `Total Trip KM` Entry Across All 3 Trip Modes — 2026-12-30 (Package `APP_VERSION` kept at `3.2.0`)
+
+### Added
+- **Single Mandatory `Total Trip KM *` Input (`id="uc-total-trip-km"`):** Replaced route-leg distance cards inside `UnifiedCalculator.jsx` with one prominent manual **`Total Trip KM *`** input persisted separately per mode (`manualTotalKmOverride` for Local/One-Day, `packageTotalKmOverride` for Multi-Day).
+  - Starts blank (`""`) with a **`Manual Entry Required`** badge — never prefilled or computed from stops, sightseeing entries, or map/route APIs.
+  - Editing `Total Trip KM` recalculates the tariff immediately via the existing automatic 300 km/day threshold (`<= 300 km/d`: `Day Rent + (KM × Fuel/KM) + Driver Batta`; `> 300 km/d`: `(KM × Per-KM Rate) + Driver Batta`; configurable in Tariff Settings & Vehicles).
+  - Blocks `Download Customer PDF` and `Save` with an explicit validation prompt while blank.
+- **Store `skipRoute` Guard:** Added optional `options = {}` (`{ skipRoute: true }`) to route-mutating actions in `useLocalSightseeingStore.js`, `useOneDayStore.js` (`setIncludeReturn`, `addStop`, `updateStop`, `removeStop`, `reorderStops`), and `useMultiDayStore.js` (`updateDayProperty`, `syncNextDayStartFromHalt`, `addStopToDay`, `updateStopInDay`, `removeStopFromDay`, `reorderStopsInDay`) so `UnifiedCalculator` never triggers background OSRM/routing API calls.
+
+### Changed
+- **Removed Route Distance UI from `UnifiedCalculator.jsx`:** Removed `Admin View — Route Distances` card, `Recalculate`, route leg rows, `DistanceBadge`, `manualDrafts`, `handleApplyManualLeg`, `Day-Wise Internal Distances` table, and day-pill KM readouts. Stop lists display place names only (`Trip Itinerary (Place Names Only)`). Backend routing APIs and legacy standalone pages remain untouched on disk for compatibility.
+- **`DashboardPage.jsx`:** Draft KPI totals now read strictly `manualTotalKmOverride` / `packageTotalKmOverride` (no fallback to `totalKm` / `actual_km`), and the status card title changed from `Routing Status` to **`Distance Entry`** (*"Manual Total Trip KM entry drives all 3 trip modes directly — never auto-generated from stops or map APIs."*).
+
+### Verified
+- `.\scripts\verify-all.ps1` (pre-copy-edit): **40 backend pytest passed**, **34 frontend Node tests passed**, **`oxlint` `0 warnings, 0 errors`**, **`vite build` passed** (`685ms`), **`CATALOG_PARITY_OK: 102`**, **`DIST_CHECK_OK`**.
+- Post-edit frontend checks: **`npx oxlint src`** (`0 warnings, 0 errors`, `55` files, `354ms`), **`npm run build`** (`1.97s`, `UnifiedCalculatorPage` `88.69 kB`, `jsPDF` lazy `398.76 kB`).
+- Headless Chrome E2E (`verify_v10_manual_km.mjs`): **`ALL_V10_MANUAL_KM_E2E_PASSED`** — verified blank default `Total Trip KM`, zero `osrm|/api/routing|maps.googleapis` network calls (CDP `Network.requestWillBeSent`), PDF blank-KM validation guard, `250 km → ₹4,550.00`, `450 km → ₹7,400.00` (Day Rent & Fuel hidden), Multi-Day reload persistence (`850`), zero horizontal overflow at `320/375/768/1366`, and visual inspection of `v10_manual_km_desktop.png` and `v10_manual_km_mobile_375.png`.
+
+---
+
+## Automatic 300 km Threshold Switching, Other Expenses & Ordered 13-Line Summary — 2026-12-30 (Package `APP_VERSION` kept at `3.2.0`)
+
+### Added
+- **Default Auto-Threshold Method (`legacy_fuel`):** Configurable per vehicle & per trip type (`local`, `one_day`, `multi_day`) with editable defaults `day_rent: ₹1,600`, `threshold/included_km: 300 km/day`, `fuel_cost_per_km: ₹11/km`, `km_rate: ₹16/km`, `driver_bata_per_day: ₹200/day`.
+  - **≤ Threshold (Method A):** `(Day Rent × Days) + (Total KM × Fuel/KM) + (Driver Batta × Batta Days)` *(e.g. `250 km → ₹4,550.00`, `300 km → ₹5,100.00`)*.
+  - **> Threshold (Method B):** `(Total KM × Per-KM Rate) + (Driver Batta × Batta Days)` — hides Day Rent & Fuel Charge *(e.g. `450 km → ₹7,400.00`)*.
+- **`local_fuel_cost_per_km`** on vehicle profiles (`useVehicleStore.js`, `VehicleManager.jsx`) and **`fuel_cost_per_km`** on central rules (`useSettingsStore.js`, `TariffSettingsPage.jsx`).
+- **Other Expenses (optional description + amount)** inside the `Toll & Parking Charges` card in `UnifiedCalculator.jsx` and live `fuel_cost_per_km` forwarding to `POST /api/calculator/oneday` backend verification.
+- **Exact 13-line ordered summary** inside `UnifiedCalculator.jsx` (Vehicle → Trip Type → Distance → Days → Method → Day Rent/Fuel **or** Per-KM Charge → Driver Batta → Toll → Parking → Other Expenses → Grand Total) and updated Customer PDF/Preview/Print labels (`Total Trip Distance`, `Applicable Base Trip Amount`, `Driver Batta`, `Toll Charges`, `Parking Charges`, `Other Expenses`, `Final Grand Total`).
+
+### Fixed
+- Updated `legacy_fuel` in both `backend/app/core/tariff_engine/engine.py` and `frontend/src/store/pricingEngine.js` to honor `included_km_scope == "per_trip"`, print `effective_bata_days` cleanly in explanations/formulas, and use clear method labels (`"Day Rent + Fuel + Driver Batta"` / `"Per-KM Charge + Driver Batta"`).
+
+### Verified
+- `.\scripts\verify-all.ps1`: **40 backend pytest passed**, **34 frontend Node tests passed**, **`oxlint` `0 warnings, 0 errors`** (`56` files), **`vite build` passed** (`908ms`), **`CATALOG_PARITY_OK: 102`**, **`DIST_CHECK_OK`**.
+- Live Chrome + FastAPI E2E (`verify_v9_e2e.mjs`): **`ALL_V9_E2E_PASSED`** (`BACKEND VERIFIED`, `250 km → ₹4,550.00`, `300 km → ₹5,100.00`, `450 km → ₹7,400.00` hiding Day Rent/Fuel, multi-entry Toll/Parking + `Hill Entry Fee` → `₹7,950.00`, custom `2` Driver Batta Days → `₹8,150.00`, strict Customer Preview, zero overflow at `320/375/768/1366`).
+- Visual PDF checks: `v9_method_a_4550.pdf` (`1` page, `Rs. 4,550.00`) and `v9_method_b_7950.pdf` (`1` page, `Rs. 7,950.00`).
+
+---
+
 ## Advanced Day-Rent Defaults, Pooled Multi-Day Extra KM, Multi-Entry Toll/Parking & Live Backend Sync — 2026-12-30 (Package `APP_VERSION` kept at `3.2.0`)
 
 ### Added

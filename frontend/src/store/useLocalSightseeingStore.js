@@ -138,10 +138,10 @@ export const useLocalSightseeingStore = create((set, get) => {
       get().persistState();
     },
 
-    setIncludeReturn: (includeReturn) => {
+    setIncludeReturn: (includeReturn, options = {}) => {
       set({ includeReturn });
       get().persistState();
-      if (get().stops.length >= 2) get().calculateDistances();
+      if (!options?.skipRoute && get().stops.length >= 2) get().calculateDistances();
     },
 
     setTariffMethod: (method) => {
@@ -254,7 +254,7 @@ export const useLocalSightseeingStore = create((set, get) => {
       get().persistState();
     },
 
-    addStop: (location) => {
+    addStop: (location, options = {}) => {
       const check = validateStopInput(location);
       if (!check.ok) return check;
       const newStop = {
@@ -269,11 +269,11 @@ export const useLocalSightseeingStore = create((set, get) => {
       };
       set({ stops: [...get().stops, newStop], distanceError: null });
       get().persistState();
-      if (get().stops.length >= 2) get().calculateDistances();
+      if (!options?.skipRoute && get().stops.length >= 2) get().calculateDistances();
       return { ok: true };
     },
 
-    updateStop: (stopId, location) => {
+    updateStop: (stopId, location, options = {}) => {
       const check = validateStopInput(location);
       if (!check.ok) return check;
       const existing = get().stops.find((s) => s.id === stopId);
@@ -295,29 +295,29 @@ export const useLocalSightseeingStore = create((set, get) => {
         distanceError: null,
       });
       get().persistState();
-      if (changed && stops.length >= 2) get().calculateDistances();
+      if (!options?.skipRoute && changed && stops.length >= 2) get().calculateDistances();
       return { ok: true };
     },
 
-    removeStop: (stopId) => {
+    removeStop: (stopId, options = {}) => {
       const filtered = get().stops.filter((s) => s.id !== stopId);
       const nextOverrides = pruneOverridesForStop(get().manualOverrides, stopId);
       set({ stops: filtered, manualOverrides: nextOverrides, distanceError: null });
       get().persistState();
-      if (filtered.length >= 2) {
+      if (!options?.skipRoute && filtered.length >= 2) {
         get().calculateDistances();
-      } else {
+      } else if (filtered.length < 2) {
         lsRequestToken += 1;
         set({ legs: [], totalKm: 0, totalDurationMin: 0, routeSource: '', hasRoutingError: false, isCalculatingDistance: false });
         get().persistState();
       }
     },
 
-    reorderStops: (fromIdx, toIdx) => {
+    reorderStops: (fromIdx, toIdx, options = {}) => {
       const list = reorderArray(get().stops, fromIdx, toIdx);
       set({ stops: list });
       get().persistState();
-      if (list.length >= 2) get().calculateDistances();
+      if (!options?.skipRoute && list.length >= 2) get().calculateDistances();
     },
 
     resetRoute: () => {

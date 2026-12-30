@@ -47,7 +47,8 @@ export function getMethodShortLabel(tariffMethod, legacyAppliedMethod, isManualO
   if (tariffMethod === 'hybrid') return 'Hybrid';
   if (tariffMethod === 'custom') return 'Custom';
   if (tariffMethod === 'legacy_fuel') {
-    return `Legacy M${legacyAppliedMethod || 1}${isManualOverride ? ' (Forced)' : ''}`;
+    if (legacyAppliedMethod === 2) return `Per-KM + Batta${isManualOverride ? ' (Forced)' : ''}`;
+    return `Day Rent + Fuel + Batta${isManualOverride ? ' (Forced)' : ''}`;
   }
   return 'Day-Rent';
 }
@@ -490,7 +491,7 @@ export function calculateTripTariff({
       `(${chargeableDays} day(s) × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)} Bata)`,
     ];
   } else {
-    includedDistP = incKmP * cDaysBig;
+    includedDistP = incScope === 'per_trip' ? incKmP : incKmP * cDaysBig;
     if (legacy_sub_method === 1 || legacy_sub_method === '1' || legacy_sub_method === 'method_1') {
       legacyApplied = 1;
       isManualOverride = true;
@@ -506,34 +507,34 @@ export function calculateTripTariff({
       baseRentalP = rentP * cDaysBig;
       fuelChargeP = mulPaise(kmP, fuelRateP);
       subtotalP = baseRentalP + fuelChargeP + bataTotalP;
-      methodLabel = 'Legacy RTT Method 1: Day Rent + Fuel Cost';
-      methodExplanation = `Actual distance (${formatKmPaise(kmP)} km) is within included limit (${formatKmPaise(includedDistP)} km)${isManualOverride ? ' [Manual Override].' : '.'}`;
+      methodLabel = 'Day Rent + Fuel + Driver Batta';
+      methodExplanation = `Actual distance (${formatKmPaise(kmP)} km) is within threshold (${formatKmPaise(includedDistP)} km)${isManualOverride ? ' [Manual Override].' : '.'}`;
       explanationLines.push(
-        `Total distance: ${formatKmPaise(kmP)} KM (Included limit: ${formatKmPaise(includedDistP)} KM)`,
+        `Total distance: ${formatKmPaise(kmP)} KM (Threshold limit: ${formatKmPaise(includedDistP)} KM)`,
         `Day rent: ${chargeableDays} × ${formatIndianCurrency(rentP)} = ${formatIndianCurrency(baseRentalP)}`,
         `Fuel cost: ${formatKmPaise(kmP)} × ${formatIndianCurrency(fuelRateP)} = ${formatIndianCurrency(fuelChargeP)}`,
-        `Driver bata: ${chargeableDays} × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)}`
+        bataExplanationLine
       );
       formulaParts = [
         `(${chargeableDays} day(s) × ${formatIndianCurrency(rentP)} = ${formatIndianCurrency(baseRentalP)} Rent)`,
         `(${formatKmPaise(kmP)} km × ${formatIndianCurrency(fuelRateP)} Fuel = ${formatIndianCurrency(fuelChargeP)})`,
-        `(${chargeableDays} day(s) × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)} Bata)`,
+        bataFormulaPiece,
       ];
     } else {
       billableDistP = kmP;
       extraDistP = kmP > includedDistP ? kmP - includedDistP : 0n;
       baseRentalP = mulPaise(kmP, perKmRateP);
       subtotalP = baseRentalP + bataTotalP;
-      methodLabel = 'Legacy RTT Method 2: Entire Distance × KM Rate';
-      methodExplanation = `Actual distance (${formatKmPaise(kmP)} km) exceeds included limit (${formatKmPaise(includedDistP)} km). KM rate applies to entire distance; day rent & fuel are NOT added${isManualOverride ? ' [Manual Override].' : '.'}`;
+      methodLabel = 'Per-KM Charge + Driver Batta';
+      methodExplanation = `Actual distance (${formatKmPaise(kmP)} km) exceeds threshold (${formatKmPaise(includedDistP)} km). KM rate applies to entire distance; day rent & fuel are NOT added${isManualOverride ? ' [Manual Override].' : '.'}`;
       explanationLines.push(
-        `Total distance: ${formatKmPaise(kmP)} KM (Exceeds ${formatKmPaise(includedDistP)} KM limit)`,
+        `Total distance: ${formatKmPaise(kmP)} KM (Exceeds ${formatKmPaise(includedDistP)} KM threshold)`,
         `Entire KM charge: ${formatKmPaise(kmP)} × ${formatIndianCurrency(perKmRateP)}/km = ${formatIndianCurrency(baseRentalP)}`,
-        `Driver bata: ${chargeableDays} × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)}`
+        bataExplanationLine
       );
       formulaParts = [
         `(${formatKmPaise(kmP)} km entire distance × ${formatIndianCurrency(perKmRateP)}/km = ${formatIndianCurrency(baseRentalP)})`,
-        `(${chargeableDays} day(s) × ${formatIndianCurrency(bataP)} = ${formatIndianCurrency(bataTotalP)} Bata)`,
+        bataFormulaPiece,
       ];
     }
   }
@@ -928,23 +929,26 @@ export function computeUnifiedQuotation({
     mode === 'local'
       ? pickNum(adj.km_rate, vt.local_km_rate, vt.km_rate, rule.km_rate)
       : pickNum(adj.km_rate, vt.km_rate, rule.km_rate);
-  const fuelRateVal = pickNum(adj.fuel_cost_per_km, vt.fuel_cost_per_km);
+  const fuelRateVal =
+    mode === 'local'
+      ? pickNum(adj.fuel_cost_per_km, vt.local_fuel_cost_per_km, vt.fuel_cost_per_km, rule.fuel_cost_per_km)
+      : pickNum(adj.fuel_cost_per_km, vt.fuel_cost_per_km, rule.fuel_cost_per_km);
 
   // Emit clear warnings when active method rates are unconfigured (null)
-  if ((method === 'day_rent' || method === 'day_rent_fuel' || method === 'fixed_daily' || method === 'hybrid') && dayRentVal === null) {
+  if ((method === 'legacy_fuel' || method === 'day_rent' || method === 'day_rent_fuel' || method === 'fixed_daily' || method === 'hybrid') && dayRentVal === null) {
     warnings.push(`Daily rental rate is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles / Tariff Settings or enter an Admin Adjustment.`);
   }
-  if (method === 'day_rent' && includedKmVal === null) {
-    warnings.push(`Included KM allowance is not configured for ${mode.replace('_', ' ')} mode. Configure it in Vehicles / Tariff Settings.`);
+  if ((method === 'legacy_fuel' || method === 'day_rent') && includedKmVal === null) {
+    warnings.push(`KM threshold limit is not configured for ${mode.replace('_', ' ')} mode. Configure it in Vehicles / Tariff Settings.`);
   }
   if (method === 'day_rent' && extraKmRateVal === null) {
     warnings.push(`Extra KM rate is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles / Tariff Settings or enter an Admin Adjustment.`);
   }
-  if ((method === 'km_wise' || method === 'per_km' || method === 'per_km_flat') && kmRateVal === null) {
+  if ((method === 'legacy_fuel' || method === 'km_wise' || method === 'per_km' || method === 'per_km_flat') && kmRateVal === null) {
     warnings.push(`Per-KM rate is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles / Tariff Settings or enter an Admin Adjustment.`);
   }
-  if (method === 'day_rent_fuel' && fuelRateVal === null) {
-    warnings.push(`Fuel rate per KM is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles or enter an Admin Adjustment.`);
+  if ((method === 'legacy_fuel' || method === 'day_rent_fuel') && fuelRateVal === null) {
+    warnings.push(`Fuel rate per KM is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles / Tariff Settings or enter an Admin Adjustment.`);
   }
 
   // Always pool total KM & chargeableDays across the entire trip inside calculateTripTariff()
@@ -1059,9 +1063,14 @@ export function computeUnifiedQuotation({
   const appliedDiscP = rawDiscP > grossP ? grossP : rawDiscP;
   const finalP = grossP > appliedDiscP ? grossP - appliedDiscP : 0n;
 
-  // Transparent end-to-end formula matching the final total (no confusing ₹0.00 Bata placeholder!)
+  // Transparent end-to-end formula matching the active method & final total
+  const isPerKmApplied =
+    method === 'km_wise' ||
+    method === 'per_km' ||
+    method === 'per_km_flat' ||
+    (method === 'legacy_fuel' && core.legacy_applied_method === 2);
   const fParts = [];
-  if (method === 'km_wise' || method === 'per_km' || method === 'per_km_flat') {
+  if (isPerKmApplied) {
     fParts.push(`(${formatKmPaise(kmP)} km × ${formatIndianCurrency(parseToScaledBigInt(kmRateVal ?? 0, '0', 2))}/km = ${formatIndianCurrency(baseRentalP)})`);
   } else {
     fParts.push(`(${chargeableDays}d × ${formatIndianCurrency(parseToScaledBigInt(dayRentVal ?? 0, '0', 2))} = ${formatIndianCurrency(baseRentalP)} Rent)`);
@@ -1069,7 +1078,7 @@ export function computeUnifiedQuotation({
       fParts.push(`(${formatKmPaise(parseToScaledBigInt(extraKmTotal, '0', 2))} extra km × ${formatIndianCurrency(parseToScaledBigInt(extraKmRateVal ?? 0, '0', 2))} = ${formatIndianCurrency(extraKmChargeP)})`);
     }
     if (fuelChargeP > 0n) {
-      fParts.push(`(${formatIndianCurrency(fuelChargeP)} Fuel)`);
+      fParts.push(`(${formatKmPaise(kmP)} km × ${formatIndianCurrency(parseToScaledBigInt(fuelRateVal ?? 0, '0', 2))}/km = ${formatIndianCurrency(fuelChargeP)} Fuel)`);
     }
   }
   fParts.push(
@@ -1085,11 +1094,20 @@ export function computeUnifiedQuotation({
       ? `${fParts.join(' + ')} − ${formatIndianCurrency(appliedDiscP)} Discount = ${formatIndianCurrency(finalP)}`
       : `${fParts.join(' + ')} = ${formatIndianCurrency(finalP)}`;
 
+  const resolvedMethodLabel =
+    method === 'legacy_fuel'
+      ? core.legacy_applied_method === 2
+        ? 'Per-KM Charge + Driver Batta'
+        : 'Day Rent + Fuel + Driver Batta'
+      : getMethodShortLabel(method, core.legacy_applied_method);
+
   return {
     quotation_number: quotationNumber || generateQuotationNumber(),
     trip_mode: mode,
     method,
-    method_label: getMethodShortLabel(method),
+    legacy_applied_method: core.legacy_applied_method,
+    is_per_km_applied: isPerKmApplied,
+    method_label: resolvedMethodLabel,
     chargeable_days: chargeableDays,
     driver_days: effectiveDriverDays,
     driver_bata_per_day: driverBataPerDayUsed ?? 0,
@@ -1097,6 +1115,7 @@ export function computeUnifiedQuotation({
     included_km_per_day: includedKmVal ?? 0,
     extra_km_rate: extraKmRateVal ?? 0,
     km_rate: kmRateVal ?? 0,
+    fuel_cost_per_km: fuelRateVal ?? 0,
     total_km: kmNum,
     included_km: Math.round(includedKmTotal * 100) / 100,
     extra_km: Math.round(extraKmTotal * 100) / 100,

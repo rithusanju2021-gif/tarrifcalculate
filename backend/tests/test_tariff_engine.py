@@ -301,3 +301,57 @@ def test_advanced_upgrade_day_rent_and_km_based_scenarios():
     assert t3["extra_km_charge_paise"] == 0
     assert t3["driver_bata_total_paise"] == 60000
     assert t3["final_amount_paise"] == 1560000
+
+
+def test_auto_300km_threshold_switch_python_engine():
+    # Below 300 km (250 km) -> Method A: Day Rent + Fuel + Batta = 1600 + 2750 + 200 = 4550
+    below = calculate_trip_tariff(
+        actual_km=250, trip_days=1, tariff_method="legacy_fuel",
+        day_rent=1600, included_km=300, fuel_cost_per_km=11, km_rate=16, driver_bata=200,
+    )
+    assert below["legacy_applied_method"] == 1
+    assert below["method_label"] == "Day Rent + Fuel + Driver Batta"
+    assert below["base_rental_paise"] == 160000
+    assert below["fuel_charge_paise"] == 275000
+    assert below["driver_bata_total_paise"] == 20000
+    assert below["final_amount_paise"] == 455000
+
+    # Exactly 300 km -> STILL Method A: 1600 + 3300 + 200 = 5100
+    exact = calculate_trip_tariff(
+        actual_km=300, trip_days=1, tariff_method="legacy_fuel",
+        day_rent=1600, included_km=300, fuel_cost_per_km=11, km_rate=16, driver_bata=200,
+    )
+    assert exact["legacy_applied_method"] == 1
+    assert exact["final_amount_paise"] == 510000
+
+    # Above 300 km (450 km) -> Method B: Per-KM + Batta = 7200 + 200 = 7400 (NO day rent, NO fuel!)
+    above = calculate_trip_tariff(
+        actual_km=450, trip_days=1, tariff_method="legacy_fuel",
+        day_rent=1600, included_km=300, fuel_cost_per_km=11, km_rate=16, driver_bata=200,
+    )
+    assert above["legacy_applied_method"] == 2
+    assert above["method_label"] == "Per-KM Charge + Driver Batta"
+    assert above["base_rental_paise"] == 720000
+    assert above["fuel_charge_paise"] == 0
+    assert above["driver_bata_total_paise"] == 20000
+    assert above["final_amount_paise"] == 740000
+
+    # Multi-day (3d, threshold = 900 km): 850 km -> Method A, 950 km -> Method B
+    m_under = calculate_trip_tariff(
+        actual_km=850, trip_days=3, bata_days=4, tariff_method="legacy_fuel",
+        day_rent=1600, included_km=300, fuel_cost_per_km=11, km_rate=16, driver_bata=200,
+        additional_charges={"toll": 400, "parking": 100, "other": 250, "other_label": "Permit"},
+    )
+    assert m_under["legacy_applied_method"] == 1
+    # 4800 + 9350 + 800 (4*200) + 750 = 15700
+    assert m_under["final_amount_paise"] == 1570000
+    assert "4 day(s)" in m_under["formula"]
+
+    m_over = calculate_trip_tariff(
+        actual_km=950, trip_days=3, bata_days=2, tariff_method="legacy_fuel",
+        day_rent=1600, included_km=300, fuel_cost_per_km=11, km_rate=16, driver_bata=200,
+    )
+    assert m_over["legacy_applied_method"] == 2
+    assert m_over["fuel_charge_paise"] == 0
+    # 950*16 + 2*200 = 15200 + 400 = 15600
+    assert m_over["final_amount_paise"] == 1560000

@@ -362,3 +362,59 @@ test('computeUnifiedQuotation handles Local, One-Day, Multi-Day, estimates, over
   assert.equal(tLocal.driver_bata_paise, 50000); // 2 * 250
   assert.equal(tLocal.final_amount_paise, 200000);
 });
+
+test('Auto 300km threshold switch matches Method A (<= threshold) and Method B (> threshold)', async () => {
+  const { computeUnifiedQuotation } = await import('../store/pricingEngine.js');
+  const rule = {
+    method: 'legacy_fuel',
+    day_rent: 1600,
+    included_km: 300,
+    fuel_cost_per_km: 11,
+    km_rate: 16,
+    driver_bata_per_day: 200,
+    toll_value: 0,
+    parking_value: 0,
+  };
+
+  // Below 300 km (250 km): Day Rent ₹1,600 + Fuel ₹2,750 + Batta ₹200 = ₹4,550
+  const below = computeUnifiedQuotation({ tripMode: 'one_day', totalKm: 250, tripDays: 1, vehicleName: 'Swift Dzire', tariffRule: rule });
+  assert.equal(below.legacy_applied_method, 1);
+  assert.equal(below.is_per_km_applied, false);
+  assert.equal(below.method_label, 'Day Rent + Fuel + Driver Batta');
+  assert.equal(below.base_rental_paise, 160000);
+  assert.equal(below.fuel_charge_paise, 275000);
+  assert.equal(below.driver_bata_paise, 20000);
+  assert.equal(below.final_amount_paise, 455000);
+
+  // Exactly 300 km: STILL Method A -> ₹1,600 + ₹3,300 + ₹200 = ₹5,100
+  const exact = computeUnifiedQuotation({ tripMode: 'one_day', totalKm: 300, tripDays: 1, vehicleName: 'Swift Dzire', tariffRule: rule });
+  assert.equal(exact.legacy_applied_method, 1);
+  assert.equal(exact.is_per_km_applied, false);
+  assert.equal(exact.final_amount_paise, 510000);
+
+  // Above 300 km (450 km): Method B -> ₹7,200 + ₹200 = ₹7,400 (NO day rent, NO fuel!)
+  const above = computeUnifiedQuotation({ tripMode: 'one_day', totalKm: 450, tripDays: 1, vehicleName: 'Swift Dzire', tariffRule: rule });
+  assert.equal(above.legacy_applied_method, 2);
+  assert.equal(above.is_per_km_applied, true);
+  assert.equal(above.method_label, 'Per-KM Charge + Driver Batta');
+  assert.equal(above.base_rental_paise, 720000);
+  assert.equal(above.fuel_charge_paise, 0);
+  assert.equal(above.driver_bata_paise, 20000);
+  assert.equal(above.final_amount_paise, 740000);
+
+  // Custom configurable threshold (200 km) + toll + parking + other expenses + custom driver days
+  const custom = computeUnifiedQuotation({
+    tripMode: 'local',
+    totalKm: 250,
+    tripDays: 1,
+    driverDays: 2,
+    vehicleName: 'Toyota Innova',
+    vehicleTariff: { local_included_km: 200, local_km_rate: 18, local_driver_bata: 300 },
+    tariffRule: rule,
+    adminAdjustments: { toll: 200, parking: 50, other: 150, other_label: 'Hill Entry' },
+  });
+  // 250 > 200 -> Method B: 250*18 = 4500 + 2*300(600) + 400 = 5500
+  assert.equal(custom.legacy_applied_method, 2);
+  assert.equal(custom.fuel_charge_paise, 0);
+  assert.equal(custom.final_amount_paise, 550000);
+});

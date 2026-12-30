@@ -28,6 +28,7 @@ export const EMPTY_VEHICLE_TARIFF = {
   local_rent: null,
   local_included_km: null,
   local_extra_km_rate: null,
+  local_fuel_cost_per_km: null,
   local_km_rate: null,
   local_driver_bata: null,
   day_rent: null,
@@ -40,8 +41,8 @@ export const EMPTY_VEHICLE_TARIFF = {
   one_day_driver_bata: null,
   multi_day_driver_bata: null,
   min_billing_days: 1,
-  one_day_tariff_method: 'day_rent',
-  multi_day_tariff_method: 'day_rent',
+  one_day_tariff_method: 'legacy_fuel',
+  multi_day_tariff_method: 'legacy_fuel',
   notes: '',
 };
 
@@ -75,6 +76,7 @@ function normalizeTariff(raw = {}) {
     local_rent: nullableNonNeg(t.local_rent),
     local_included_km: nullableNonNeg(t.local_included_km),
     local_extra_km_rate: nullableNonNeg(t.local_extra_km_rate),
+    local_fuel_cost_per_km: nullableNonNeg(t.local_fuel_cost_per_km),
     local_km_rate: nullableNonNeg(t.local_km_rate),
     local_driver_bata: nullableNonNeg(t.local_driver_bata),
     day_rent: nullableNonNeg(t.day_rent),
@@ -89,10 +91,10 @@ function normalizeTariff(raw = {}) {
     min_billing_days: Math.max(1, parseInt(t.min_billing_days, 10) || 1),
     one_day_tariff_method: SUPPORTED_METHODS.includes(t.one_day_tariff_method)
       ? t.one_day_tariff_method
-      : 'day_rent',
+      : 'legacy_fuel',
     multi_day_tariff_method: SUPPORTED_METHODS.includes(t.multi_day_tariff_method)
       ? t.multi_day_tariff_method
-      : 'day_rent',
+      : 'legacy_fuel',
     notes: String(t.notes || '').trim(),
   };
 }

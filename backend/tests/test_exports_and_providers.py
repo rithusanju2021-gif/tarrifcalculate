@@ -389,7 +389,7 @@ def test_customer_safe_pdf_and_whatsapp_strict_separation():
     assert pdf_bytes.startswith(b"%PDF-")
     assert b"/Image" in pdf_bytes
     text = _extract_pdf_text(pdf_bytes)
-    for required in ("RTT-20261230-7788", "745.50 km", "Total Rental", "12,500.00", "Toll Charges \\(Estimated\\)", "900.00", "Parking Charges \\(Estimated\\)", "450.00", "Driver Batta", "1,500.00", "15,350.00", "Madurai", "Rameswaram", "Kanyakumari"):
+    for required in ("RTT-20261230-7788", "745.50 km", "Applicable Base Trip Amount", "12,500.00", "Toll Charges \\(Estimated\\)", "900.00", "Parking Charges \\(Estimated\\)", "450.00", "Driver Batta", "1,500.00", "15,350.00", "Madurai", "Rameswaram", "Kanyakumari"):
         assert required.replace("\\(", "(").replace("\\)", ")") in text, f"Missing required text in Customer PDF: {required}"
     for forbidden in ("172.46", "312.04", "4,800.00", "5,950.00", "Included KM", "Extra KM", "Fuel Charges", "KM-Based", "Day-Rent", "Seater", "Seats", "x Rs."):
         assert forbidden not in text, f"Forbidden internal text leaked in Customer PDF: {forbidden}"

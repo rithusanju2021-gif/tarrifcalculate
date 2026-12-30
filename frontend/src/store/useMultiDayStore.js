@@ -434,11 +434,11 @@ export const useMultiDayStore = create((set, get) => {
       return true;
     },
 
-    updateDayProperty: (dayId, property, value) => {
+    updateDayProperty: (dayId, property, value, options = {}) => {
       const updated = get().days.map((d) => (d.id === dayId ? { ...d, [property]: value } : d));
       set({ days: updated });
       get().persistState();
-      if (property === 'includeReturn') {
+      if (!options?.skipRoute && property === 'includeReturn') {
         get().calculateDayDistances(dayId);
       }
     },
@@ -475,7 +475,7 @@ export const useMultiDayStore = create((set, get) => {
       return { ok: true };
     },
 
-    syncNextDayStartFromHalt: (dayId) => {
+    syncNextDayStartFromHalt: (dayId, options = {}) => {
       const { days } = get();
       const idx = days.findIndex((d) => d.id === dayId);
       if (idx === -1 || idx + 1 >= days.length) return false;
@@ -500,13 +500,13 @@ export const useMultiDayStore = create((set, get) => {
         days: days.map((d) => (d.id === next.id ? { ...d, stops: updatedStops } : d)),
       });
       get().persistState();
-      if (updatedStops.length >= 2) {
+      if (!options?.skipRoute && updatedStops.length >= 2) {
         get().calculateDayDistances(next.id);
       }
       return true;
     },
 
-    addStopToDay: (dayId, location) => {
+    addStopToDay: (dayId, location, options = {}) => {
       const check = validateStopInput(location);
       if (!check.ok) return check;
       const newStop = {
@@ -525,13 +525,13 @@ export const useMultiDayStore = create((set, get) => {
       set({ days: updated });
       get().persistState();
       const target = findDayById(updated, dayId);
-      if (target?.stops?.length >= 2) {
+      if (!options?.skipRoute && target?.stops?.length >= 2) {
         get().calculateDayDistances(dayId);
       }
       return { ok: true };
     },
 
-    updateStopInDay: (dayId, stopId, location) => {
+    updateStopInDay: (dayId, stopId, location, options = {}) => {
       const check = validateStopInput(location);
       if (!check.ok) return check;
       const day = findDayById(get().days, dayId);
@@ -575,13 +575,13 @@ export const useMultiDayStore = create((set, get) => {
       });
       set({ days: updated });
       get().persistState();
-      if (changed && findDayById(updated, dayId)?.stops?.length >= 2) {
+      if (!options?.skipRoute && changed && findDayById(updated, dayId)?.stops?.length >= 2) {
         get().calculateDayDistances(dayId);
       }
       return { ok: true };
     },
 
-    removeStopFromDay: (dayId, stopId) => {
+    removeStopFromDay: (dayId, stopId, options = {}) => {
       const updated = get().days.map((d) =>
         d.id === dayId
           ? {
@@ -594,17 +594,17 @@ export const useMultiDayStore = create((set, get) => {
       );
       set({ days: updated });
       get().persistState();
-      get().calculateDayDistances(dayId);
+      if (!options?.skipRoute) get().calculateDayDistances(dayId);
     },
 
-    reorderStopsInDay: (dayId, fromIdx, toIdx) => {
+    reorderStopsInDay: (dayId, fromIdx, toIdx, options = {}) => {
       const updated = get().days.map((d) => {
         if (d.id !== dayId) return d;
         return { ...d, stops: reorderArray(d.stops, fromIdx, toIdx) };
       });
       set({ days: updated });
       get().persistState();
-      if (findDayById(updated, dayId)?.stops?.length >= 2) {
+      if (!options?.skipRoute && findDayById(updated, dayId)?.stops?.length >= 2) {
         get().calculateDayDistances(dayId);
       }
     },

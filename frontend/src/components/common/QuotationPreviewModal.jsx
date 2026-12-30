@@ -119,13 +119,13 @@ export default function QuotationPreviewModal({
 
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '10px', marginBottom: '10px', fontSize: '0.8rem', color: '#334155', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <div style={{ fontWeight: 700, color: '#0f2942', marginBottom: '2px' }}>Price Summary</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Total Kilometre Coverage</span><strong className="tabular">{formatKm(cview.total_km)} km</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Total Rental</span><strong className="tabular">₹{formatINR(cview.total_rental)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Total Trip Distance</span><strong className="tabular">{formatKm(cview.total_km)} km</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Applicable Base Trip Amount</span><strong className="tabular">₹{formatINR(cview.total_rental)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Driver Batta</span><strong className="tabular">₹{formatINR(cview.driver_bata)}</strong></div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Toll Charges{cview.toll_is_estimate && cview.toll > 0 ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.toll)}</strong></div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Parking Charges{cview.parking_is_estimate && cview.parking > 0 ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.parking)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Driver Batta</span><strong className="tabular">₹{formatINR(cview.driver_bata)}</strong></div>
                 {cview.other > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>{cview.other_label}</span><strong className="tabular">₹{formatINR(cview.other)}</strong></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>{cview.other_label || 'Other Expenses'}</span><strong className="tabular">₹{formatINR(cview.other)}</strong></div>
                 )}
                 {cview.discount > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#047857' }}><span>Discount</span><strong className="tabular">−₹{formatINR(cview.discount)}</strong></div>

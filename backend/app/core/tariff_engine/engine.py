@@ -503,7 +503,11 @@ def calculate_trip_tariff(
         ]
 
     else:
-        included_distance = round_curr(inc_km_per_day * chargeable_days)
+        included_distance = (
+            round_curr(inc_km_per_day)
+            if inc_scope == "per_trip"
+            else round_curr(inc_km_per_day * chargeable_days)
+        )
         if legacy_sub_method in (1, "1", "method_1"):
             legacy_applied = 1
             is_manual_override = True
@@ -518,41 +522,41 @@ def calculate_trip_tariff(
             base_rental = round_curr(rent_per_day * chargeable_days)
             fuel_charge = round_curr(km * fuel_rate)
             subtotal = round_curr(base_rental + fuel_charge + bata_total)
-            method_label = "Legacy RTT Method 1: Day Rent + Fuel Cost"
+            method_label = "Day Rent + Fuel + Driver Batta"
             method_explanation = (
-                f"Actual distance ({_format_km(km)} km) is within included limit ({_format_km(included_distance)} km)"
+                f"Actual distance ({_format_km(km)} km) is within threshold ({_format_km(included_distance)} km)"
                 + (" [Manual Override]." if is_manual_override else ".")
             )
             explanation_lines.extend([
-                f"Total distance: {_format_km(km)} KM (Included limit: {_format_km(included_distance)} KM)",
+                f"Total distance: {_format_km(km)} KM (Threshold limit: {_format_km(included_distance)} KM)",
                 f"Day rent: {chargeable_days} × {format_indian_currency(rent_per_day)} = {format_indian_currency(base_rental)}",
                 f"Fuel cost: {_format_km(km)} × {format_indian_currency(fuel_rate)} = {format_indian_currency(fuel_charge)}",
-                f"Driver bata: {chargeable_days} × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)}",
+                bata_explanation_line,
             ])
             formula_parts = [
                 f"({chargeable_days} day(s) × {format_indian_currency(rent_per_day)} = {format_indian_currency(base_rental)} Rent)",
                 f"({_format_km(km)} km × {format_indian_currency(fuel_rate)} Fuel = {format_indian_currency(fuel_charge)})",
-                f"({chargeable_days} day(s) × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)} Bata)",
+                bata_formula_piece,
             ]
         else:
             billable_distance = km
             extra_distance = round_curr(max(Decimal("0.00"), km - included_distance))
             base_rental = round_curr(km * per_km_rate)
             subtotal = round_curr(base_rental + bata_total)
-            method_label = "Legacy RTT Method 2: Entire Distance × KM Rate"
+            method_label = "Per-KM Charge + Driver Batta"
             method_explanation = (
-                f"Actual distance ({_format_km(km)} km) exceeds included limit ({_format_km(included_distance)} km). "
+                f"Actual distance ({_format_km(km)} km) exceeds threshold ({_format_km(included_distance)} km). "
                 f"KM rate applies to entire distance; day rent and fuel cost are NOT added"
                 + (" [Manual Override]." if is_manual_override else ".")
             )
             explanation_lines.extend([
-                f"Total distance: {_format_km(km)} KM (Exceeds {_format_km(included_distance)} KM limit)",
+                f"Total distance: {_format_km(km)} KM (Exceeds {_format_km(included_distance)} KM threshold)",
                 f"Entire KM charge: {_format_km(km)} × {format_indian_currency(per_km_rate)}/km = {format_indian_currency(base_rental)}",
-                f"Driver bata: {chargeable_days} × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)}",
+                bata_explanation_line,
             ])
             formula_parts = [
                 f"({_format_km(km)} km entire distance × {format_indian_currency(per_km_rate)}/km = {format_indian_currency(base_rental)})",
-                f"({chargeable_days} day(s) × {format_indian_currency(bata_per_day)} = {format_indian_currency(bata_total)} Bata)",
+                bata_formula_piece,
             ]
 
     if add_total > Decimal("0.00"):

@@ -176,10 +176,10 @@ export const useOneDayStore = create((set, get) => {
       get().persistState();
     },
 
-    setIncludeReturn: (includeReturn) => {
+    setIncludeReturn: (includeReturn, options = {}) => {
       set({ includeReturn });
       get().persistState();
-      if (get().stops.length >= 2) {
+      if (!options?.skipRoute && get().stops.length >= 2) {
         get().calculateDistances();
       }
     },
@@ -345,7 +345,7 @@ export const useOneDayStore = create((set, get) => {
       get().persistState();
     },
 
-    addStop: (location) => {
+    addStop: (location, options = {}) => {
       const check = validateStopInput(location);
       if (!check.ok) return check;
       const newStop = {
@@ -360,13 +360,13 @@ export const useOneDayStore = create((set, get) => {
       };
       set({ stops: [...get().stops, newStop], distanceError: null });
       get().persistState();
-      if (get().stops.length >= 2) {
+      if (!options?.skipRoute && get().stops.length >= 2) {
         get().calculateDistances();
       }
       return { ok: true };
     },
 
-    updateStop: (stopId, location) => {
+    updateStop: (stopId, location, options = {}) => {
       const check = validateStopInput(location);
       if (!check.ok) return check;
       const existing = get().stops.find((s) => s.id === stopId);
@@ -404,7 +404,7 @@ export const useOneDayStore = create((set, get) => {
             : null,
       });
       get().persistState();
-      if (changed && updatedStops.length >= 2) {
+      if (!options?.skipRoute && changed && updatedStops.length >= 2) {
         get().calculateDistances();
       }
       return { ok: true };
@@ -438,14 +438,14 @@ export const useOneDayStore = create((set, get) => {
       get().calculateDistances();
     },
 
-    removeStop: (stopId) => {
+    removeStop: (stopId, options = {}) => {
       const filtered = get().stops.filter((s) => s.id !== stopId);
       const nextOverrides = pruneOverridesForStop(get().manualOverrides, stopId);
       set({ stops: filtered, manualOverrides: nextOverrides, distanceError: null });
       get().persistState();
-      if (filtered.length >= 2) {
+      if (!options?.skipRoute && filtered.length >= 2) {
         get().calculateDistances();
-      } else {
+      } else if (filtered.length < 2) {
         oneDayRequestToken += 1;
         inFlightOneDaySignature = '';
         set({
@@ -461,11 +461,11 @@ export const useOneDayStore = create((set, get) => {
       }
     },
 
-    reorderStops: (fromIndex, toIndex) => {
+    reorderStops: (fromIndex, toIndex, options = {}) => {
       const list = reorderArray(get().stops, fromIndex, toIndex);
       set({ stops: list });
       get().persistState();
-      if (list.length >= 2) {
+      if (!options?.skipRoute && list.length >= 2) {
         get().calculateDistances();
       }
     },

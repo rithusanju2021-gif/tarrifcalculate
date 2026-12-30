@@ -1,6 +1,48 @@
 # Testing & Verification Report — RTTTarrif
 
-## Latest Advanced Tariff Calculator Verification (`v8`, `2026-12-30`)
+## Latest Mandatory Manual `Total Trip KM` Verification (`v10`, `2026-12-30`)
+
+| Check | Exact Command | Actual Result |
+| --- | --- | --- |
+| **Backend pytest** | `.\scripts\verify-all.ps1` (pre-copy-edit) | **40 passed, 2 warnings** (unchanged backend) |
+| **Frontend tests** | `.\scripts\verify-all.ps1` (pre-copy-edit) | **34 passed, 0 failed** |
+| **Frontend lint (`oxlint`)** | `cd frontend; npx oxlint src` (post-edit) | **0 warnings, 0 errors** (`55` files, `354ms`) |
+| **Frontend build** | `cd frontend; npm run build` (post-edit) | **Passed** (`vite v8.4.6`, `2345` modules, `1.97s`; `UnifiedCalculatorPage` `88.69 kB`, `jspdf` lazy `398.76 kB`) |
+| **Catalog parity & Dist** | `.\scripts\verify-all.ps1` (pre-copy-edit) | **`CATALOG_PARITY_OK: 102`**, **`DIST_CHECK_OK`** |
+| **Headless Chrome E2E** | `node verify_v10_manual_km.mjs` | **`ALL_V10_MANUAL_KM_E2E_PASSED`** (`consoleErrors: []`, `pageErrors: []`, `routeApiCalls: []`) |
+| **Visual Screenshots** | `read_file` on 2 PNGs | **`v10_manual_km_desktop.png`** (`1366px`) & **`v10_manual_km_mobile_375.png`** (`375px`) visually verified |
+
+### Verified v10 Manual KM Scenarios (`verify_v10_manual_km.mjs`)
+- **Blank Default & No Route Card:** One-Day `Total Trip KM` (`#uc-total-trip-km`) starts `""` with **`Manual Entry Required`** badge; `Admin View — Route Distances` card is absent.
+- **Zero Routing API Calls:** Added `Madurai`, `Rameswaram`, and `Kanyakumari`, toggled return journey, and added Multi-Day stops (`Madurai`, `Munnar`) — CDP `Network.requestWillBeSent` recorded **`0`** requests matching `osrm`, `/api/routing`, or `maps.googleapis`, and `Total Trip KM` stayed blank.
+- **Blank KM Validation Guard:** Clicking `Download Customer PDF` while `Total Trip KM` is blank blocks export and shows *"Please enter Total Trip KM before downloading the PDF quotation."*
+- **Threshold Switch on Manual Edit:** Entering `250` yielded **`₹4,550.00`** (Method A: Day Rent `₹1,600` + Fuel `₹2,750` + Batta `₹200`); editing to `450` auto-switched to **`₹7,400.00`** (Method B: Day Rent & Fuel hidden).
+- **Multi-Day Reload Persistence:** Entering `850` persisted across `Page.reload` (`sessionStorage`).
+- **Responsive Overflow:** Zero horizontal overflow at `320px`, `375px`, `768px`, and `1366px`.
+- **Dashboard Copy:** Confirmed `Distance Entry` card text (*"Manual Total Trip KM entry drives all 3 trip modes directly — never auto-generated from stops or map APIs."*) rendered live.
+- *(Note: ReportLab PDF generator template was unchanged from `v9`; `v9_method_a_4550.pdf` and `v9_method_b_7950.pdf` remain verified showing only total entered KM.)*
+
+## Previous Auto 300 km Threshold Verification (`v9`, Historical)
+
+| Check | Exact Command | Actual Result |
+| --- | --- | --- |
+| **Backend pytest** | `.\scripts\verify-all.ps1` (step 1) | **40 passed, 2 warnings** (incl. `test_auto_300km_threshold_switch_python_engine`) |
+| **Frontend tests** | `.\scripts\verify-all.ps1` (step 2) | **34 passed, 0 failed** (`247.30ms`, incl. below/exact/above 300 km & custom 200 km threshold) |
+| **Frontend lint (`oxlint`)** | `.\scripts\verify-all.ps1` (step 3) | **0 warnings, 0 errors** (`56` files, `187ms`) |
+| **Frontend build** | `.\scripts\verify-all.ps1` (step 4) | **Passed** (`vite v8.4.6`, `2346` modules, `908ms`; `UnifiedCalculatorPage` `93.38 kB`, `jspdf` lazy `398.76 kB`) |
+| **Catalog parity & Dist** | `.\scripts\verify-all.ps1` (steps 5–6) | **`CATALOG_PARITY_OK: 102`**, **`DIST_CHECK_OK`** |
+| **Live Chrome + FastAPI E2E** | `node verify_v9_e2e.mjs` (FastAPI on `:8000`) | **`ALL_V9_E2E_PASSED`** (`BACKEND VERIFIED`, `LIVE` OSRM, zero console/page errors) |
+| **Customer PDF Visual Checks** | `read_file` on 2 ReportLab PDFs | **`v9_method_a_4550.pdf`** (`1` page, `Rs. 4,550.00`), **`v9_method_b_7950.pdf`** (`1` page, `Rs. 7,950.00`) |
+
+### Verified v9 Threshold Scenarios
+- **Below 300 km (`250 km`, 1d):** Method A (`Day Rent + Fuel + Driver Batta`) → `₹1,600 + ₹2,750 + ₹200 = ₹4,550.00` (Per-KM hidden, `BACKEND VERIFIED`).
+- **Exactly 300 km (`300 km`, 1d):** Still Method A → `₹1,600 + ₹3,300 + ₹200 = ₹5,100.00`.
+- **Above 300 km (`450 km`, 1d):** Auto-switches to Method B (`Per-KM Charge + Driver Batta`) → `₹7,200 + ₹200 = ₹7,400.00` (Day Rent & Fuel hidden, `BACKEND VERIFIED`).
+- **Toll + Parking + Other Expenses:** `Toll (150+100=₹250) + Parking (40+60=₹100) + Hill Entry Fee (₹200)` → **`₹7,950.00`** (`BACKEND VERIFIED`); setting `Driver Batta Days = 2` → **`₹8,150.00`**.
+- **Multi-day threshold & custom threshold (`200 km`):** Verified in both Python (`3d, 850 km` vs `950 km`, `bata_days` override) and JS (`pricingEngine.test.js`).
+- **Mobile overflow:** Zero horizontal overflow at `320px`, `375px`, `768px`, and `1366px` (`v9_mobile_375.png` verified visually).
+
+## Previous Advanced Tariff Calculator Verification (`v8`, Historical)
 
 | Check | Exact Command | Actual Result |
 | --- | --- | --- |

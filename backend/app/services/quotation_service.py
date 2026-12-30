@@ -676,17 +676,17 @@ def _build_customer_pdf_story(
     parking_label = "Parking Charges (Estimated)" if cview["parking_is_estimate"] and cview["parking"] > 0 else "Parking Charges"
     sum_rows: list[list[Any]] = [
         [Paragraph("<b>Quotation Summary</b>", s_bold), Paragraph("<b>Amount / Coverage</b>", s_right_bold)],
-        [Paragraph("Total Kilometre Coverage", s_body), Paragraph(f"<b>{format_km_precise(cview['total_km'])} km</b>", s_right_bold)],
-        [Paragraph("Total Rental", s_body), Paragraph(_fmt_rs(cview["total_rental"]), s_right)],
+        [Paragraph("Total Trip Distance", s_body), Paragraph(f"<b>{format_km_precise(cview['total_km'])} km</b>", s_right_bold)],
+        [Paragraph("Applicable Base Trip Amount", s_body), Paragraph(_fmt_rs(cview["total_rental"]), s_right)],
+        [Paragraph("Driver Batta", s_body), Paragraph(_fmt_rs(cview["driver_bata"]), s_right)],
         [Paragraph(toll_label, s_body), Paragraph(_fmt_rs(cview["toll"]), s_right)],
         [Paragraph(parking_label, s_body), Paragraph(_fmt_rs(cview["parking"]), s_right)],
-        [Paragraph("Driver Batta", s_body), Paragraph(_fmt_rs(cview["driver_bata"]), s_right)],
     ]
     if cview["other"] > 0:
         sum_rows.append([Paragraph(_esc(cview["other_label"]), s_body), Paragraph(_fmt_rs(cview["other"]), s_right)])
     if cview["discount"] > 0:
         sum_rows.append([Paragraph("Discount", s_body), Paragraph(f"-{_fmt_rs(cview['discount'])}", s_right)])
-    sum_rows.append([Paragraph("<b>Final Trip Amount</b>", s_bold), Paragraph(f"<b>{_fmt_rs(cview['final_amount'])}</b>", s_right_bold)])
+    sum_rows.append([Paragraph("<b>Final Grand Total</b>", s_bold), Paragraph(f"<b>{_fmt_rs(cview['final_amount'])}</b>", s_right_bold)])
 
     sum_tbl = Table(sum_rows, colWidths=[content_w * 0.66, content_w * 0.34], repeatRows=1)
     sum_tbl.setStyle(TableStyle([

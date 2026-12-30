@@ -105,6 +105,7 @@ export default function VehicleManager() {
         local_rent: toNullableNum(editTariff.local_rent),
         local_included_km: toNullableNum(editTariff.local_included_km),
         local_extra_km_rate: toNullableNum(editTariff.local_extra_km_rate),
+        local_fuel_cost_per_km: toNullableNum(editTariff.local_fuel_cost_per_km),
         local_km_rate: toNullableNum(editTariff.local_km_rate),
         local_driver_bata: toNullableNum(editTariff.local_driver_bata),
         day_rent: toNullableNum(editTariff.day_rent),
@@ -269,8 +270,10 @@ export default function VehicleManager() {
                         <label className="label-text">Local Method</label>
                         <select className="input-field" value={editTariff.local_tariff_method || ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_tariff_method: e.target.value || null }))}>
                           <option value="">Use Central Default</option>
-                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
+                          <option value="legacy_fuel">Auto (≤ Threshold: Day Rent + Fuel | &gt; Threshold: Per-KM)</option>
+                          <option value="day_rent_fuel">Day Rent + Fuel/KM</option>
                           <option value="km_wise">KM-Based</option>
+                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
                         </select>
                       </div>
                       <div>
@@ -278,8 +281,12 @@ export default function VehicleManager() {
                         <input type="number" min="0" step="50" className="input-field tabular" placeholder="Uses Day Rent if blank" value={editTariff.local_rent ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_rent: e.target.value }))} />
                       </div>
                       <div>
-                        <label className="label-text">Local Incl. KM</label>
-                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Central default" value={editTariff.local_included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_included_km: e.target.value }))} />
+                        <label className="label-text">Local Threshold KM</label>
+                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Default 300" value={editTariff.local_included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_included_km: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Local Fuel/KM (₹)</label>
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Uses Fuel/KM if blank" value={editTariff.local_fuel_cost_per_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_fuel_cost_per_km: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Local Extra/KM (₹)</label>
@@ -298,8 +305,8 @@ export default function VehicleManager() {
                         <input type="number" min="0" step="50" className="input-field tabular" placeholder="Default ₹1,600" value={editTariff.day_rent ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, day_rent: e.target.value }))} />
                       </div>
                       <div>
-                        <label className="label-text">Included KM / Day</label>
-                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Default 250" value={editTariff.included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, included_km: e.target.value }))} />
+                        <label className="label-text">Included KM Threshold / Day</label>
+                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Default 300" value={editTariff.included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, included_km: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Extra KM Rate (₹)</label>
@@ -307,11 +314,11 @@ export default function VehicleManager() {
                       </div>
                       <div>
                         <label className="label-text">Per-KM Rate (₹)</label>
-                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Not set" value={editTariff.km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, km_rate: e.target.value }))} />
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Default ₹16" value={editTariff.km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, km_rate: e.target.value }))} />
                       </div>
                       <div>
-                        <label className="label-text">Fuel Rate/KM (₹)</label>
-                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Legacy only" value={editTariff.fuel_cost_per_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, fuel_cost_per_km: e.target.value }))} />
+                        <label className="label-text">Fuel Charge / KM (₹)</label>
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Default ₹11" value={editTariff.fuel_cost_per_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, fuel_cost_per_km: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Driver Batta / Day (₹)</label>
@@ -331,18 +338,20 @@ export default function VehicleManager() {
                       </div>
                       <div>
                         <label className="label-text">One-Day Method</label>
-                        <select className="input-field" value={editTariff.one_day_tariff_method || 'day_rent'} onChange={(e) => setEditTariff((p) => ({ ...p, one_day_tariff_method: e.target.value }))}>
-                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
-                          <option value="km_wise">Per-KM Basis</option>
+                        <select className="input-field" value={editTariff.one_day_tariff_method || 'legacy_fuel'} onChange={(e) => setEditTariff((p) => ({ ...p, one_day_tariff_method: e.target.value }))}>
+                          <option value="legacy_fuel">Auto (≤ Threshold: Day Rent + Fuel | &gt; Threshold: Per-KM)</option>
                           <option value="day_rent_fuel">Day Rent + Fuel/KM</option>
+                          <option value="km_wise">Per-KM Basis</option>
+                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
                         </select>
                       </div>
                       <div>
                         <label className="label-text">Multi-Day Method</label>
-                        <select className="input-field" value={editTariff.multi_day_tariff_method || 'day_rent'} onChange={(e) => setEditTariff((p) => ({ ...p, multi_day_tariff_method: e.target.value }))}>
-                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
-                          <option value="km_wise">Per-KM Basis</option>
+                        <select className="input-field" value={editTariff.multi_day_tariff_method || 'legacy_fuel'} onChange={(e) => setEditTariff((p) => ({ ...p, multi_day_tariff_method: e.target.value }))}>
+                          <option value="legacy_fuel">Auto (≤ Threshold: Day Rent + Fuel | &gt; Threshold: Per-KM)</option>
                           <option value="day_rent_fuel">Day Rent + Fuel/KM</option>
+                          <option value="km_wise">Per-KM Basis</option>
+                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
                         </select>
                       </div>
                     </div>

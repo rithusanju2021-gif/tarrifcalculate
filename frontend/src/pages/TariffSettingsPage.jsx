@@ -141,12 +141,13 @@ export default function TariffSettingsView() {
                     <select
                       id={`tr-method-${mode}`}
                       className="input-field"
-                      value={rule.method || 'day_rent'}
+                      value={rule.method || 'legacy_fuel'}
                       onChange={(e) => updateTariffRule(mode, { method: e.target.value })}
                     >
+                      <option value="legacy_fuel">Auto (≤ Threshold: Day Rent + Fuel | &gt; Threshold: Per-KM)</option>
                       <option value="day_rent">Day Rent + Incl. KM + Extra KM</option>
                       <option value="km_wise">Per-KM Basis</option>
-                      <option value="day_rent_fuel">Day Rent + Fuel/KM</option>
+                      <option value="day_rent_fuel">Day Rent + Fuel/KM (Always)</option>
                     </select>
                   </div>
                   <div>
@@ -163,20 +164,33 @@ export default function TariffSettingsView() {
                     />
                   </div>
                   <div>
-                    <label className="label-text" htmlFor={`tr-inc-${mode}`}>Default Incl. KM / Day</label>
+                    <label className="label-text" htmlFor={`tr-inc-${mode}`}>Threshold / Incl. KM / Day</label>
                     <input
                       id={`tr-inc-${mode}`}
                       type="number"
                       min="0"
                       step="10"
                       className="input-field tabular"
-                      placeholder="250"
+                      placeholder="300"
                       value={rule.included_km ?? ''}
                       onChange={(e) => updateTariffRule(mode, { included_km: parseNullableNum(e.target.value) })}
                     />
                   </div>
                   <div>
-                    <label className="label-text" htmlFor={`tr-extra-${mode}`}>Default Extra KM Rate (₹)</label>
+                    <label className="label-text" htmlFor={`tr-fuel-${mode}`}>Fuel Charge / KM (₹)</label>
+                    <input
+                      id={`tr-fuel-${mode}`}
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      className="input-field tabular"
+                      placeholder="11"
+                      value={rule.fuel_cost_per_km ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { fuel_cost_per_km: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-extra-${mode}`}>Extra KM Rate (₹)</label>
                     <input
                       id={`tr-extra-${mode}`}
                       type="number"
@@ -196,7 +210,7 @@ export default function TariffSettingsView() {
                       min="0"
                       step="0.5"
                       className="input-field tabular"
-                      placeholder="Per vehicle"
+                      placeholder="16"
                       value={rule.km_rate ?? ''}
                       onChange={(e) => updateTariffRule(mode, { km_rate: parseNullableNum(e.target.value) })}
                     />

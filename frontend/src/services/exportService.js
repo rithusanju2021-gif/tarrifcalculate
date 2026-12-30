@@ -725,14 +725,14 @@ export async function downloadQuotationPdf(payload) {
       doc.text('Price Summary', margin, y);
       y += 12;
       writePairRow('Quotation Summary', 'Amount / Coverage', true, [226, 232, 240]);
-      writePairRow('Total Kilometre Coverage', `${formatKm(cview.total_km)} km`, true);
-      writePairRow('Total Rental', `Rs. ${formatINR(cview.total_rental)}`);
+      writePairRow('Total Trip Distance', `${formatKm(cview.total_km)} km`, true);
+      writePairRow('Applicable Base Trip Amount', `Rs. ${formatINR(cview.total_rental)}`);
+      writePairRow('Driver Batta', `Rs. ${formatINR(cview.driver_bata)}`);
       writePairRow(cview.toll_is_estimate && cview.toll > 0 ? 'Toll Charges (Estimated)' : 'Toll Charges', `Rs. ${formatINR(cview.toll)}`);
       writePairRow(cview.parking_is_estimate && cview.parking > 0 ? 'Parking Charges (Estimated)' : 'Parking Charges', `Rs. ${formatINR(cview.parking)}`);
-      writePairRow('Driver Batta', `Rs. ${formatINR(cview.driver_bata)}`);
-      if (cview.other > 0) writePairRow(cview.other_label, `Rs. ${formatINR(cview.other)}`);
+      if (cview.other > 0) writePairRow(cview.other_label || 'Other Expenses', `Rs. ${formatINR(cview.other)}`);
       if (cview.discount > 0) writePairRow('Discount', `-Rs. ${formatINR(cview.discount)}`);
-      writePairRow('Final Trip Amount', `Rs. ${formatINR(cview.final_amount)}`, true, [248, 250, 252]);
+      writePairRow('Final Grand Total', `Rs. ${formatINR(cview.final_amount)}`, true, [248, 250, 252]);
 
       ensureSpace(64);
       y += 6;

@@ -40,18 +40,16 @@ export default function DashboardOverview({ setActiveTab, openCalculator, backen
     return t.day_rent !== null || t.local_rent !== null || t.km_rate !== null || t.extra_km_rate !== null;
   }).length;
 
+  // Strict manual Total Trip KM only — never auto-derived from stops or route APIs!
   const localKm = sightseeing.manualTotalKmOverride != null && sightseeing.manualTotalKmOverride !== ''
     ? Number(sightseeing.manualTotalKmOverride)
-    : (Number(sightseeing.totalKm) || 0) + (Number(sightseeing.localSightseeingKm) || 0);
+    : 0;
   const oneDayKm = oneDay.manualTotalKmOverride != null && oneDay.manualTotalKmOverride !== ''
     ? Number(oneDay.manualTotalKmOverride)
-    : (Number(oneDay.totalKm) || 0) + (Number(oneDay.localSightseeingKm) || 0);
+    : 0;
   const multiDayKm = multiDay.packageTotalKmOverride != null && multiDay.packageTotalKmOverride !== ''
     ? Number(multiDay.packageTotalKmOverride)
-    : multiDay.days.reduce((sum, d) => {
-        const hasOv = d.manualTotalKmOverride !== null && d.manualTotalKmOverride !== undefined && d.manualTotalKmOverride !== '';
-        return sum + (hasOv ? Number(d.manualTotalKmOverride) : (Number(d.actual_km) || 0) + (Number(d.local_sightseeing_km) || 0));
-      }, 0);
+    : 0;
 
   const lsCalc = computeUnifiedQuotation({
     tripMode: 'local',
@@ -308,10 +306,10 @@ export default function DashboardOverview({ setActiveTab, openCalculator, backen
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '8px' }}>
               <Route size={16} color="var(--accent-emerald)" />
-              <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Routing Status</h2>
+              <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Distance Entry</h2>
             </div>
             <div className="card-inset" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              OSRM road distances with automatic fallback &amp; manual KM entry. All 3 modules keep independent state.
+              Manual <strong>Total Trip KM</strong> entry drives all 3 trip modes directly — never auto-generated from stops or map APIs.
             </div>
           </div>
         </div>
