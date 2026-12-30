@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Upload, Check, AlertCircle, RotateCcw, BookOpen, Building2 } from 'lucide-react';
+import { Download, Upload, Check, AlertCircle, RotateCcw, BookOpen, Building2, SlidersHorizontal, Info } from 'lucide-react';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useVehicleStore } from '../store/useVehicleStore';
 import { validateConfigBackup } from '../utils/validators';
@@ -7,8 +7,20 @@ import { APP_CONFIG } from '../config/env';
 import ConfirmModal from '../components/common/ConfirmModal';
 import DestinationManager from '../components/common/DestinationManager';
 
+const MODE_LABELS = {
+  local: 'Local Trip',
+  one_day: 'One-Day Trip',
+  multi_day: 'Multi-Day Tour Package',
+};
+
+function parseNullableNum(raw) {
+  if (raw === '' || raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 export default function TariffSettingsView() {
-  const { company, updateCompany, replaceSettings, resetSettings } = useSettingsStore();
+  const { company, tariffRules, updateCompany, updateTariffRule, replaceSettings, resetSettings } = useSettingsStore();
   const { vehicles, replaceVehicles } = useVehicleStore();
 
   const [notice, setNotice] = useState('');
@@ -33,6 +45,7 @@ export default function TariffSettingsView() {
       exported_at: new Date().toISOString(),
       vehicles,
       company,
+      tariffRules,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -63,7 +76,6 @@ export default function TariffSettingsView() {
           flash(`Invalid backup file: ${check.errors.join(' ')}`, true);
           return;
         }
-        // Always require explicit confirmation before overwriting existing config!
         setPendingImport({ data: parsed, summary: check.summary });
       } catch {
         flash('Could not parse JSON backup file.', true);
@@ -77,23 +89,163 @@ export default function TariffSettingsView() {
     if (!pendingImport) return;
     const { data, summary } = pendingImport;
     if (summary.vehicleCount > 0) replaceVehicles(data.vehicles);
-    if (summary.hasCompany) replaceSettings({ company: data.company });
+    if (summary.hasCompany || data.tariffRules) {
+      replaceSettings({ company: data.company, tariffRules: data.tariffRules });
+    }
     setPendingImport(null);
     flash(`Restored ${summary.vehicleCount} vehicle(s)${summary.hasCompany ? ' and company settings' : ''}.`);
   };
 
   return (
-    <div className="page-wrapper" style={{ maxWidth: '1040px' }}>
+    <div className="page-wrapper" style={{ maxWidth: '1080px' }}>
       <div style={{ marginBottom: '16px' }}>
         <span className="badge badge-gold" style={{ marginBottom: '4px' }}>Tariff Settings</span>
-        <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Letterhead, Formulas &amp; Config Backup</h1>
+        <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Central Automatic Charge Rules, Destinations &amp; Branding</h1>
         <p style={{ fontSize: '0.83rem', color: 'var(--text-muted)' }}>
-          Customize quotation branding, inspect exact pricing formulas, and safely export/import JSON backups.
+          Configure default Driver Batta, Toll &amp; Parking estimate allowances once — all three calculator modes apply them automatically without manual daily entry.
         </p>
       </div>
 
-      {notice && <div className="alert-bar alert-success"><Check size={16} /> <span>{notice}</span></div>}
-      {error && <div className="alert-bar alert-error"><AlertCircle size={16} /> <span>{error}</span></div>}
+      {notice && <div className="alert-bar alert-success" role="status"><Check size={16} /> <span>{notice}</span></div>}
+      {error && <div className="alert-bar alert-error" role="alert"><AlertCircle size={16} /> <span>{error}</span></div>}
+
+      {/* Central Automatic Charge Configuration */}
+      <div className="card" style={{ marginBottom: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '8px' }}>
+          <SlidersHorizontal size={16} color="var(--accent-gold)" />
+          <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Central Automatic Charges (Trip-Specific Rules)</h2>
+        </div>
+        <div className="alert-bar alert-info" style={{ fontSize: '0.78rem', marginBottom: '12px' }}>
+          <Info size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div>
+            <strong>Transparent Estimates:</strong> There is no live third-party toll/parking API integration in this app.
+            Leave a field blank to show an explicit &ldquo;unconfigured&rdquo; warning in calculations, or enter your own configurable estimate (or <code>0</code> if none).
+            Toll &amp; parking values derived here are labeled as <strong>Estimated</strong> in quotations.
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {['local', 'one_day', 'multi_day'].map((mode) => {
+            const rule = tariffRules?.[mode] || {};
+            return (
+              <div key={mode} className="card-inset">
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '9px' }}>
+                  <span className="badge badge-gold">{MODE_LABELS[mode]}</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    Blank = warning • 0 = explicitly none
+                  </span>
+                </div>
+                <div className="grid-form-auto">
+                  <div>
+                    <label className="label-text" htmlFor={`tr-method-${mode}`}>Default Method</label>
+                    <select
+                      id={`tr-method-${mode}`}
+                      className="input-field"
+                      value={rule.method || 'day_rent'}
+                      onChange={(e) => updateTariffRule(mode, { method: e.target.value })}
+                    >
+                      <option value="day_rent">Day Rent + Incl. KM + Extra KM</option>
+                      <option value="km_wise">Per-KM Basis</option>
+                      <option value="day_rent_fuel">Day Rent + Fuel/KM</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-inc-${mode}`}>Default Incl. KM / Day</label>
+                    <input
+                      id={`tr-inc-${mode}`}
+                      type="number"
+                      min="0"
+                      step="10"
+                      className="input-field tabular"
+                      placeholder="Not set"
+                      value={rule.included_km ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { included_km: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-bata-${mode}`}>Fallback Bata / Day (₹)</label>
+                    <input
+                      id={`tr-bata-${mode}`}
+                      type="number"
+                      min="0"
+                      step="50"
+                      className="input-field tabular"
+                      placeholder="Not set"
+                      value={rule.driver_bata_per_day ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { driver_bata_per_day: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-toll-mode-${mode}`}>Toll Rule</label>
+                    <select
+                      id={`tr-toll-mode-${mode}`}
+                      className="input-field"
+                      value={rule.toll_mode || 'per_trip'}
+                      onChange={(e) => updateTariffRule(mode, { toll_mode: e.target.value })}
+                    >
+                      <option value="per_trip">Fixed per Trip</option>
+                      <option value="per_day">Per Day</option>
+                      <option value="per_km">Per KM</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-toll-val-${mode}`}>Toll Est. (₹)</label>
+                    <input
+                      id={`tr-toll-val-${mode}`}
+                      type="number"
+                      min="0"
+                      step="10"
+                      className="input-field tabular"
+                      placeholder="Not set"
+                      value={rule.toll_value ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { toll_value: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-park-mode-${mode}`}>Parking Rule</label>
+                    <select
+                      id={`tr-park-mode-${mode}`}
+                      className="input-field"
+                      value={rule.parking_mode || 'per_trip'}
+                      onChange={(e) => updateTariffRule(mode, { parking_mode: e.target.value })}
+                    >
+                      <option value="per_trip">Fixed per Trip</option>
+                      <option value="per_day">Per Day</option>
+                      <option value="per_stop">Per Stop</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-park-val-${mode}`}>Parking Est. (₹)</label>
+                    <input
+                      id={`tr-park-val-${mode}`}
+                      type="number"
+                      min="0"
+                      step="10"
+                      className="input-field tabular"
+                      placeholder="Not set"
+                      value={rule.parking_value ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { parking_value: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-other-val-${mode}`}>Other Charge (₹)</label>
+                    <input
+                      id={`tr-other-val-${mode}`}
+                      type="number"
+                      min="0"
+                      step="10"
+                      className="input-field tabular"
+                      placeholder="Optional"
+                      value={rule.extra_charge_value ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { extra_charge_value: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Letterhead */}
       <div className="card" style={{ marginBottom: '16px' }}>
@@ -121,64 +273,37 @@ export default function TariffSettingsView() {
         </div>
       </div>
 
-      {/* Predefined & Custom Destination Database */}
+      {/* 6-State Predefined & Custom Destination Database */}
       <DestinationManager />
 
       {/* Formula Reference */}
       <div className="card" style={{ marginBottom: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '12px' }}>
           <BookOpen size={16} color="var(--accent-gold)" />
-          <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Tariff Calculation Rules (Manual Rates Every Time)</h2>
+          <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Admin Calculation Rules (Hidden From Customer PDF)</h2>
         </div>
         <div className="grid-form-2">
           <div className="card-inset">
-            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Method A: Kilometre Basis</span>
+            <span className="badge badge-purple" style={{ marginBottom: '6px' }}>Day Rent + Included KM</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(Total KM × Rate/KM) + Driver Batta + Additional Charges + Other Expenses</code>
-            </p>
-            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              Supports 0 driver bata days, manual total bata override, toll, parking, and custom user-defined expenses.
+              <code>(Days × Rent) + max(0, Total KM − Incl. KM) × Extra Rate + Driver Batta + Toll Est. + Parking Est.</code>
             </p>
           </div>
           <div className="card-inset">
-            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Method B: Day Rent Basis</span>
+            <span className="badge badge-live" style={{ marginBottom: '6px' }}>Per-KM / Day Rent + Fuel</span>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-              <code>(Days × Day Rent) + (Total KM × Fuel Rate/KM) + Driver Batta + Additional Charges + Other Expenses</code>
-            </p>
-            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              No rates are ever preloaded. Multi-day tours can freely mix Kilometre Basis and Day Rent Basis per day.
+              <code>(Total KM × Rate/KM) OR (Days × Rent + KM × Fuel) + Driver Batta + Toll Est. + Parking Est.</code>
             </p>
           </div>
         </div>
       </div>
 
-      {/* Persistence Matrix & Backup */}
+      {/* Backup */}
       <div className="card">
-        <h2 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '8px' }}>Backup, Restore &amp; Persistence Guide</h2>
-        <div className="desktop-only-table data-table-wrap" style={{ marginBottom: '12px' }}>
-          <table className="data-table">
-            <thead><tr><th>Event</th><th>Active Drafts &amp; Session Quotes</th><th>Fleet Tariffs &amp; Letterhead</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Page Refresh</strong></td><td>Persists (<code>sessionStorage</code>)</td><td>Persists (<code>localStorage</code>)</td></tr>
-              <tr><td><strong>Tab Closed</strong></td><td>Cleared automatically</td><td>Persists (<code>localStorage</code>)</td></tr>
-              <tr><td><strong>Browser Restart</strong></td><td>Cleared</td><td>Persists until reset/cleared</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div className="mobile-only-cards" style={{ marginBottom: '12px', fontSize: '0.8rem' }}>
-          <div className="card-inset">
-            <strong style={{ color: 'var(--text-heading)' }}>Page Refresh</strong>
-            <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>Drafts: Persists (<code>sessionStorage</code>) • Fleet &amp; Letterhead: Persists (<code>localStorage</code>)</div>
-          </div>
-          <div className="card-inset">
-            <strong style={{ color: 'var(--text-heading)' }}>Tab Closed</strong>
-            <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>Drafts: Cleared automatically • Fleet &amp; Letterhead: Persists (<code>localStorage</code>)</div>
-          </div>
-          <div className="card-inset">
-            <strong style={{ color: 'var(--text-heading)' }}>Browser Restart</strong>
-            <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>Drafts: Cleared • Fleet &amp; Letterhead: Persists until reset/cleared</div>
-          </div>
-        </div>
+        <h2 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '8px' }}>Backup &amp; Restore</h2>
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
+          No permanent database is configured. Vehicle rates, central automatic charge rules, custom destinations, and branding persist in browser <code>localStorage</code>. Export a JSON backup to transfer or safeguard settings.
+        </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           <button type="button" className="btn-primary" onClick={handleExportConfig}>
             <Download size={15} /> Export JSON Config
@@ -193,7 +318,7 @@ export default function TariffSettingsView() {
       <ConfirmModal
         open={Boolean(pendingImport)}
         title="Overwrite Existing Configuration?"
-        message={`Import ${pendingImport?.summary.vehicleCount || 0} vehicle(s)${pendingImport?.summary.hasCompany ? ' and company settings' : ''} from the selected JSON file? This will replace your current saved configuration.`}
+        message={`Import ${pendingImport?.summary.vehicleCount || 0} vehicle(s)${pendingImport?.summary.hasCompany ? ' and company settings' : ''} from the selected JSON file?`}
         confirmLabel="Import & Replace"
         danger={true}
         onCancel={() => setPendingImport(null)}
@@ -202,11 +327,11 @@ export default function TariffSettingsView() {
 
       <ConfirmModal
         open={confirmReset}
-        title="Reset Company Settings"
-        message="Restore the default quotation letterhead and terms & conditions?"
+        title="Reset Company & Central Charge Settings"
+        message="Restore default letterhead and clear central automatic charge rules back to unconfigured?"
         confirmLabel="Reset Settings"
         onCancel={() => setConfirmReset(false)}
-        onConfirm={() => { resetSettings(); setConfirmReset(false); flash('Settings restored to defaults.'); }}
+        onConfirm={() => { resetSettings(); setConfirmReset(false); flash('Settings reset.'); }}
       />
     </div>
   );

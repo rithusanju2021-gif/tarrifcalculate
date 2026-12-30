@@ -712,6 +712,13 @@ input, select, textarea {
   .method-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .calc-tab-sub {
+    display: none;
+  }
+  .calc-tab-label {
+    flex-direction: column;
+    gap: 2px !important;
+  }
   .modal-panel {
     padding: 12px;
   }

@@ -46,3 +46,12 @@ Every quotation includes:
 - **Browser print shows extra URL/date headers:** Disable **Headers and footers** in the browser Print dialog and keep **Background graphics** enabled for banner/badge shading.
 - **Client fallback triggered instead of ReportLab:** Occurs when Render Free is cold-starting/offline or `reportlab` is absent (`501`). The UI displays `"PDF downloaded (client fallback)."` and still generates an A4 PDF via lazy `jsPDF`.
 - **Oversized export payload (`HTTP 422`):** `details` JSON is capped at `96 KB` (`MAX_DETAILS_JSON_BYTES`). Frontend `MultiDayCalculator` strips route `legs` geometry from `details.days` to stay well under that cap even on long tours.
+
+---
+
+## 5. Strict Customer PDF Mode (`customer_safe: true`, Default)
+Both `POST /api/exports/pdf` / `format_whatsapp_quotation()` (`backend/app/services/quotation_service.py`) and frontend `exportService.js` / `QuotationPreviewModal.jsx` / `UnifiedCalculator.jsx` `.print-only` sheet default to **`customer_safe = True`**.
+
+- **Included in Customer PDF:** Centered official logo, company header/contact, **Quotation # (`RTT-YYYYMMDD-XXXX`)**, Trip Type (`Local Trip` / `One-Day Trip` / `Multi-Day Tour Package`), Customer details, Travel dates, Starting Location, **Destination Summary (unique place names, or day-wise place names + overnight halt only)**, Vehicle name (**no seating capacity**), Trip Duration, **Total Kilometre Coverage ONLY**, `Total Rental`, `Toll Charges` (`(Estimated)` if auto-estimate), `Parking Charges` (`(Estimated)` if auto-estimate), `Driver Batta`, Other/Discount (only if `> 0`), **Final Trip Amount**, Terms & Contact.
+- **Strictly Forbidden in Customer PDF:** Individual destination-to-destination distances, daily distance breakdowns, daily cost breakdowns, internal formulas (`×`, `max(`, rate-per-KM math, `Included KM`, `Extra KM`), or seating capacity.
+- **Graceful Legacy Conversion:** Even older Session History payloads lacking `details.customer_charges` are safely flattened by `_extract_customer_view_data()` / `extractCustomerViewData()` when `customer_safe` is `True`. Explicit `customer_safe: false` remains available strictly for internal/legacy admin export tests.

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { TN_KERALA_DESTINATIONS } from '../data/destinations';
-import { safeGetItem, safeSetItem } from '../services/storageService';
-import { validateCustomDestination } from '../utils/locationSearch';
+import { TN_KERALA_DESTINATIONS, SOUTH_INDIA_DESTINATIONS } from '../data/destinations.js';
+import { safeGetItem, safeSetItem } from '../services/storageService.js';
+import { validateCustomDestination } from '../utils/locationSearch.js';
 
 const STORAGE_KEY = 'rtt_custom_destinations_v1';
 
@@ -43,12 +43,30 @@ function saveCustomDestinations(list) {
   safeSetItem('local', STORAGE_KEY, JSON.stringify(list));
 }
 
-export const PREDEFINED_DESTINATIONS = TN_KERALA_DESTINATIONS.map((d, idx) => ({
-  ...d,
-  id: `pre-${idx}-${d.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-  isCustom: false,
-  source: 'LOCAL_CATALOG',
-}));
+// Combine TN/KL predefined names with the full 6-state South India catalog (TN, KL, KA, AP, TS, PY)
+// deduplicated by normalized name. Names + coordinates only — zero predefined distances or tariffs.
+function buildCombinedDestinations() {
+  const seen = new Set();
+  const out = [];
+  const pushItem = (d) => {
+    const normState = String(d.state || '').replace(/\s*\(Interstate\)\s*/i, '').trim() || 'Other';
+    const key = `${String(d.name || '').trim().toLowerCase()}|${normState.toLowerCase()}`;
+    if (!d.name || seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      ...d,
+      state: normState,
+      id: `pre-${out.length}-${String(d.name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      isCustom: false,
+      source: 'LOCAL_CATALOG',
+    });
+  };
+  TN_KERALA_DESTINATIONS.forEach(pushItem);
+  SOUTH_INDIA_DESTINATIONS.forEach(pushItem);
+  return out;
+}
+
+export const PREDEFINED_DESTINATIONS = buildCombinedDestinations();
 
 export const useDestinationStore = create((set, get) => {
   const initialCustom = loadCustomDestinations();
@@ -166,7 +184,7 @@ export function groupDestinationsByState(destinations = [], query = '', limitPer
     : destinations;
 
   const groupsMap = new Map();
-  const stateOrder = ['Tamil Nadu', 'Kerala', 'Andhra Pradesh (Interstate)', 'Custom'];
+  const stateOrder = ['Tamil Nadu', 'Kerala', 'Karnataka', 'Andhra Pradesh', 'Telangana', 'Puducherry', 'Custom'];
   const getGroupKey = (d) => (d.isCustom ? `Custom (${d.state || 'Other'})` : d.state || 'Other');
 
   filtered.forEach((d) => {

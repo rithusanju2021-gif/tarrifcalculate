@@ -376,6 +376,349 @@ def _build_day_card(
     return KeepTogether([tbl, Spacer(1, 4.5)])
 
 
+def _tour_type_display(payload: dict[str, Any], customer_safe: bool = True) -> str:
+    details = payload.get("details") or {}
+    is_multiday = bool(payload.get("is_multiday"))
+    raw = str(payload.get("tour_type") or details.get("tour_type") or "").strip().lower()
+    if raw == "local_sightseeing" or raw == "local":
+        return "Local Trip" if customer_safe else "Local Sightseeing"
+    if is_multiday or raw == "multi_day":
+        return "Multi-Day Tour Package"
+    return "One-Day Trip"
+
+
+def _extract_customer_view_data(payload: dict[str, Any]) -> dict[str, Any]:
+    """Extract strictly customer-safe fields (never leg KM, daily KM/costs, or formulas)."""
+    details = payload.get("details") or {}
+    is_multiday = bool(payload.get("is_multiday"))
+    total_km = _safe_float(payload.get("total_km"))
+    total_cost = _safe_float(payload.get("total_cost"))
+    quotation_number = str(payload.get("quotation_number") or details.get("quotation_number") or "").strip()
+
+    raw_start = str(details.get("starting_location") or "").strip()
+    raw_dests = details.get("destination_summary") or []
+    dests = [str(x).strip() for x in raw_dests if str(x).strip()]
+    itinerary_names_only: list[dict[str, Any]] = []
+
+    raw_itin = details.get("itinerary_names_only") or []
+    if is_multiday and isinstance(raw_itin, list) and raw_itin:
+        for idx, item in enumerate(raw_itin):
+            if not isinstance(item, dict):
+                continue
+            places = [str(p).strip() for p in (item.get("places") or []) if str(p).strip()]
+            itinerary_names_only.append({
+                "day_number": int(item.get("day_number") or idx + 1),
+                "title": str(item.get("title") or f"Day {idx + 1}").strip(),
+                "overnight_halt": str(item.get("overnight_halt") or "").strip(),
+                "places": places,
+            })
+            if not raw_start and places:
+                raw_start = places[0]
+            for p in places:
+                if p not in dests:
+                    dests.append(p)
+    elif is_multiday and isinstance(details.get("days"), list):
+        for idx, d in enumerate(details.get("days") or []):
+            if not isinstance(d, dict):
+                continue
+            places = [
+                str(s.get("name") or s.get("display_name") or "").strip()
+                for s in (d.get("stops") or [])
+                if isinstance(s, dict) and str(s.get("name") or s.get("display_name") or "").strip()
+            ]
+            itinerary_names_only.append({
+                "day_number": int(d.get("day_number") or idx + 1),
+                "title": str(d.get("title") or f"Day {idx + 1}").strip(),
+                "overnight_halt": str(d.get("overnight_halt") or "").strip(),
+                "places": places,
+            })
+            if not raw_start and places:
+                raw_start = places[0]
+            for p in places:
+                if p not in dests:
+                    dests.append(p)
+    elif not dests:
+        for s in (details.get("stops") or []):
+            name = str(s.get("name") or s.get("display_name") or "").strip() if isinstance(s, dict) else ""
+            if name and name not in dests:
+                dests.append(name)
+        if not raw_start and dests:
+            raw_start = dests[0]
+
+    days_count = len(itinerary_names_only) if itinerary_names_only else int((details.get("summary") or {}).get("chargeable_days") or (details.get("calculation") or {}).get("chargeable_days") or 1)
+    duration_label = str(details.get("duration_label") or f"{days_count} {'Day' if days_count == 1 else 'Days'}").strip()
+
+    cc = details.get("customer_charges")
+    if isinstance(cc, dict):
+        return {
+            "quotation_number": quotation_number,
+            "starting_location": raw_start,
+            "destination_summary": dests,
+            "itinerary_names_only": itinerary_names_only,
+            "duration_label": duration_label,
+            "total_km": total_km,
+            "total_rental": _safe_float(cc.get("total_rental")),
+            "toll": _safe_float(cc.get("toll")),
+            "toll_is_estimate": bool(cc.get("toll_is_estimate")),
+            "parking": _safe_float(cc.get("parking")),
+            "parking_is_estimate": bool(cc.get("parking_is_estimate")),
+            "driver_bata": _safe_float(cc.get("driver_bata")),
+            "other": _safe_float(cc.get("other")),
+            "other_label": str(cc.get("other_label") or "Other Charges").strip() or "Other Charges",
+            "discount": _safe_float(cc.get("discount")),
+            "final_amount": _safe_float(cc.get("final_amount"), total_cost),
+        }
+
+    # Graceful fallback for legacy payloads passed with customer_safe=True
+    if is_multiday:
+        summary = details.get("summary") or {}
+        exp = _collect_multiday_expense_totals(details.get("days") or [], summary)
+        total_rental = exp["base_rental"] + exp["extra_km_charge"] + exp["fuel_charge"] + exp["min_day_adjustment"]
+        other_amt = exp["permit"] + exp["additional"] + exp["other"] + exp["custom_expenses_total"] + exp["unitemized_additional"] + exp["night_charge"]
+        return {
+            "quotation_number": quotation_number,
+            "starting_location": raw_start,
+            "destination_summary": dests,
+            "itinerary_names_only": itinerary_names_only,
+            "duration_label": duration_label,
+            "total_km": total_km,
+            "total_rental": round(total_rental, 2),
+            "toll": exp["toll"],
+            "toll_is_estimate": False,
+            "parking": exp["parking"],
+            "parking_is_estimate": False,
+            "driver_bata": exp["driver_bata_total"],
+            "other": round(other_amt, 2),
+            "other_label": exp["other_label"] if exp["other"] > 0 and other_amt == exp["other"] else "Other Charges",
+            "discount": exp["discount_amount"],
+            "final_amount": total_cost,
+        }
+
+    calc = details.get("calculation") or {}
+    ch = _extract_charges(calc.get("additional_charges"))
+    total_rental = _safe_float(calc.get("base_rental")) + _safe_float(calc.get("extra_km_charge")) + _safe_float(calc.get("fuel_charge"))
+    other_amt = ch["permit"] + ch["additional"] + ch["other"] + ch["custom_expenses_total"] + _safe_float(calc.get("night_charge"))
+    return {
+        "quotation_number": quotation_number,
+        "starting_location": raw_start,
+        "destination_summary": dests,
+        "itinerary_names_only": [],
+        "duration_label": duration_label,
+        "total_km": total_km,
+        "total_rental": round(total_rental, 2),
+        "toll": ch["toll"],
+        "toll_is_estimate": False,
+        "parking": ch["parking"],
+        "parking_is_estimate": False,
+        "driver_bata": _safe_float(calc.get("driver_bata_total")),
+        "other": round(other_amt, 2),
+        "other_label": ch["other_label"] if ch["other"] > 0 and other_amt == ch["other"] else "Other Charges",
+        "discount": _safe_float(calc.get("discount_amount")),
+        "final_amount": total_cost,
+    }
+
+
+def _build_customer_pdf_story(
+    payload: dict[str, Any],
+    *,
+    content_w: float,
+    primary,
+    accent,
+    border_col,
+    bg_light,
+    head_bg,
+    s_title,
+    s_sub,
+    s_meta,
+    s_h2,
+    s_body,
+    s_bold,
+    s_small,
+    s_right,
+    s_right_bold,
+) -> list[Any]:
+    """Strict Customer PDF story: NO leg distances, NO daily KM/costs, NO formulas, NO capacity."""
+    company = payload.get("company") or {}
+    customer = payload.get("customer") or {}
+    cview = _extract_customer_view_data(payload)
+    trip_label = _tour_type_display(payload, customer_safe=True)
+    title = str(payload.get("title") or "Tour Quotation")
+    vehicle_name = str(payload.get("vehicle_name") or "Tourist Vehicle")
+    generated_str = datetime.now().strftime("%d %b %Y, %I:%M %p")
+    contact_parts = [
+        p
+        for p in [
+            company.get("address"),
+            f"Phone: {company.get('phone')}" if company.get("phone") else "",
+            f"Email: {company.get('email')}" if company.get("email") else "",
+            company.get("website"),
+        ]
+        if p
+    ]
+
+    story: list[Any] = [
+        Paragraph(_esc(company.get("name") or "Rithish Tours & Travels").upper(), s_title),
+        Paragraph(_esc(company.get("tagline") or "South India Tour Packages & Tourist Vehicle Rentals"), s_sub),
+        Paragraph(_esc(" | ".join(contact_parts)), s_meta),
+        HRFlowable(width="100%", thickness=1.4, color=accent, spaceBefore=4, spaceAfter=7),
+    ]
+
+    q_num_text = cview["quotation_number"] or "-"
+    travel_dates = (
+        f"{customer.get('pickup_date') or '-'}"
+        + (f" to {customer.get('return_date')}" if customer.get("return_date") else "")
+        + (f" ({customer.get('pickup_time')})" if customer.get("pickup_time") else "")
+    )
+    overview_rows = [
+        [
+            Paragraph(f"<b>Quotation #:</b> {_esc(q_num_text)}", s_body),
+            Paragraph(f"<b>Generated:</b> {_esc(generated_str)}", s_body),
+        ],
+        [
+            Paragraph(f"<b>Quotation:</b> {_esc(title)}", s_body),
+            Paragraph(f"<b>Trip Type:</b> {_esc(trip_label)}", s_body),
+        ],
+        [
+            Paragraph(f"<b>Vehicle:</b> {_esc(vehicle_name)}", s_body),
+            Paragraph(f"<b>Trip Duration:</b> {_esc(cview['duration_label'])}", s_body),
+        ],
+        [
+            Paragraph(f"<b>Customer:</b> {_esc(customer.get('name') or '-')}", s_body),
+            Paragraph(f"<b>Contact:</b> {_esc(' | '.join([x for x in [customer.get('phone'), customer.get('email')] if x]) or '-')}", s_body),
+        ],
+        [
+            Paragraph(f"<b>Travel Dates:</b> {_esc(travel_dates)}", s_body),
+            Paragraph(f"<b>Passengers:</b> {_esc(customer.get('passengers') or '-')}", s_body),
+        ],
+        [
+            Paragraph(f"<b>Starting Location:</b> {_esc(cview['starting_location'] or '-')}", s_body),
+            Paragraph(f"<b>Total KM Coverage:</b> {format_km_precise(cview['total_km'])} km", s_bold),
+        ],
+    ]
+    if customer.get("pickup_address"):
+        overview_rows.append(
+            [Paragraph(f"<b>Pickup Address:</b> {_esc(customer.get('pickup_address'))}", s_body), Paragraph("", s_body)]
+        )
+    ov_tbl = Table(overview_rows, colWidths=[content_w * 0.54, content_w * 0.46])
+    ov_style = [
+        ("BACKGROUND", (0, 0), (-1, -1), bg_light),
+        ("BOX", (0, 0), (-1, -1), 0.7, border_col),
+        ("INNERGRID", (0, 0), (-1, -1), 0.35, border_col),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.8),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6.5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6.5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]
+    if customer.get("pickup_address"):
+        ov_style.append(("SPAN", (0, -1), (1, -1)))
+    ov_tbl.setStyle(TableStyle(ov_style))
+    story.append(ov_tbl)
+    story.append(Spacer(1, 8))
+
+    # Destination summary (names ONLY — zero distances, zero costs!)
+    if cview["itinerary_names_only"]:
+        story.append(Paragraph("Destination Summary", s_h2))
+        itin_rows = [
+            [Paragraph("<b>Day</b>", s_bold), Paragraph("<b>Places Covered</b>", s_bold)]
+        ]
+        for d in cview["itinerary_names_only"]:
+            place_text = " -> ".join(d["places"]) if d["places"] else d["title"]
+            if d["overnight_halt"]:
+                place_text += f" (Night Halt: {d['overnight_halt']})"
+            itin_rows.append([
+                Paragraph(f"Day {d['day_number']}", s_bold),
+                Paragraph(_esc(place_text), s_body),
+            ])
+        itin_tbl = Table(itin_rows, colWidths=[content_w * 0.16, content_w * 0.84], repeatRows=1)
+        itin_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), head_bg),
+            ("BOX", (0, 0), (-1, -1), 0.65, border_col),
+            ("INNERGRID", (0, 0), (-1, -1), 0.35, border_col),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6.5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6.5),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(itin_tbl)
+        story.append(Spacer(1, 8))
+    elif cview["destination_summary"]:
+        story.append(Paragraph("Destination Summary", s_h2))
+        d_tbl = Table([[Paragraph(_esc(", ".join(cview["destination_summary"])), s_body)]], colWidths=[content_w])
+        d_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), bg_light),
+            ("BOX", (0, 0), (-1, -1), 0.55, border_col),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ]))
+        story.append(d_tbl)
+        story.append(Spacer(1, 8))
+
+    # Strict Customer Price Summary (NO formulas, NO rate-per-km, NO included/extra KM math!)
+    toll_label = "Toll Charges (Estimated)" if cview["toll_is_estimate"] else "Toll Charges"
+    parking_label = "Parking Charges (Estimated)" if cview["parking_is_estimate"] else "Parking Charges"
+    sum_rows: list[list[Any]] = [
+        [Paragraph("<b>Quotation Summary</b>", s_bold), Paragraph("<b>Amount / Coverage</b>", s_right_bold)],
+        [Paragraph("Total Kilometre Coverage", s_body), Paragraph(f"<b>{format_km_precise(cview['total_km'])} km</b>", s_right_bold)],
+        [Paragraph("Total Rental", s_body), Paragraph(_fmt_rs(cview["total_rental"]), s_right)],
+        [Paragraph(toll_label, s_body), Paragraph(_fmt_rs(cview["toll"]), s_right)],
+        [Paragraph(parking_label, s_body), Paragraph(_fmt_rs(cview["parking"]), s_right)],
+        [Paragraph("Driver Batta", s_body), Paragraph(_fmt_rs(cview["driver_bata"]), s_right)],
+    ]
+    if cview["other"] > 0:
+        sum_rows.append([Paragraph(_esc(cview["other_label"]), s_body), Paragraph(_fmt_rs(cview["other"]), s_right)])
+    if cview["discount"] > 0:
+        sum_rows.append([Paragraph("Discount", s_body), Paragraph(f"-{_fmt_rs(cview['discount'])}", s_right)])
+    sum_rows.append([Paragraph("<b>Final Trip Amount</b>", s_bold), Paragraph(f"<b>{_fmt_rs(cview['final_amount'])}</b>", s_right_bold)])
+
+    sum_tbl = Table(sum_rows, colWidths=[content_w * 0.66, content_w * 0.34], repeatRows=1)
+    sum_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), head_bg),
+        ("BACKGROUND", (0, -1), (-1, -1), bg_light),
+        ("BOX", (0, 0), (-1, -1), 0.7, border_col),
+        ("INNERGRID", (0, 0), (-1, -1), 0.35, border_col),
+        ("TOPPADDING", (0, 0), (-1, -1), 4.6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4.6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8.0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8.0),
+    ]))
+
+    banner = Table(
+        [[
+            Paragraph("<b>GRAND TOTAL QUOTATION</b>", ParagraphStyle("CGTL", parent=s_bold, fontSize=10.5, textColor=colors.white)),
+            Paragraph(f"<b>{_fmt_rs(cview['final_amount'])}</b>", ParagraphStyle("CGTR", parent=s_bold, fontSize=13.0, textColor=colors.HexColor("#fde68a"), alignment=2)),
+        ]],
+        colWidths=[content_w * 0.64, content_w * 0.36],
+    )
+    banner.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), primary),
+        ("TOPPADDING", (0, 0), (-1, -1), 8.0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8.0),
+        ("LEFTPADDING", (0, 0), (-1, -1), 11.0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 11.0),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+
+    closing: list[Any] = [Paragraph("Price Summary", s_h2), sum_tbl, Spacer(1, 8), banner]
+    if customer.get("notes"):
+        closing.append(Spacer(1, 6))
+        closing.append(Paragraph(f"<b>Trip Notes:</b> {_esc(customer.get('notes'))}", s_body))
+    terms = company.get("terms") or (
+        "Toll charges, parking fees, inter-state permit taxes, and GST are extra at actuals unless explicitly stated."
+    )
+    closing.append(Spacer(1, 6))
+    closing.append(Paragraph(f"<b>Terms & Conditions:</b> {_esc(terms)}", s_small))
+    if contact_parts:
+        closing.append(Spacer(1, 3))
+        closing.append(Paragraph(f"<b>Contact:</b> {_esc(' | '.join(contact_parts))}", s_small))
+
+    story.append(KeepTogether(closing))
+    return story
+
+
 def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
     if not REPORTLAB_AVAILABLE:
         raise RuntimeError(
@@ -444,6 +787,62 @@ def generate_quotation_pdf(payload: dict[str, Any]) -> bytes:
     )
 
     company = payload.get("company") or {}
+    company_label = str(company.get("name") or "Rithish Tours & Travels")
+
+    # Default to STRICT Customer-Safe PDF unless explicitly opted into admin mode (`customer_safe=False`)
+    if payload.get("customer_safe", True) is not False:
+        story = _build_customer_pdf_story(
+            payload,
+            content_w=content_w,
+            primary=primary,
+            accent=accent,
+            border_col=border_col,
+            bg_light=bg_light,
+            head_bg=head_bg,
+            s_title=s_title,
+            s_sub=s_sub,
+            s_meta=s_meta,
+            s_h2=s_h2,
+            s_body=s_body,
+            s_bold=s_bold,
+            s_small=s_small,
+            s_right=s_right,
+            s_right_bold=s_right_bold,
+        )
+        def _draw_cust_first(canvas, _doc) -> None:
+            if logo_path is None:
+                return
+            canvas.saveState()
+            try:
+                box = 122.0
+                canvas.drawImage(str(logo_path), (page_w - box) / 2.0, page_h - 88.0, width=box, height=box, preserveAspectRatio=True, anchor="c", mask="auto")
+            except Exception as exc:
+                logger.warning("Failed to draw first-page logo: %s", exc)
+            canvas.restoreState()
+
+        def _draw_cust_later(canvas, _doc) -> None:
+            canvas.saveState()
+            if logo_path is not None:
+                try:
+                    box = 60.0
+                    canvas.drawImage(str(logo_path), (page_w - box) / 2.0, page_h - 46.0, width=box, height=box, preserveAspectRatio=True, anchor="c", mask="auto")
+                except Exception as exc:
+                    logger.warning("Failed to draw repeating header logo: %s", exc)
+            canvas.setFont("Helvetica-Bold", 7.5)
+            canvas.setFillColor(primary)
+            canvas.drawString(left_m, page_h - 27.0, company_label.upper())
+            canvas.setFont("Helvetica", 7.5)
+            canvas.setFillColor(slate_muted)
+            canvas.drawRightString(page_w - right_m, page_h - 27.0, f"Page {canvas.getPageNumber()}")
+            canvas.setStrokeColor(border_col)
+            canvas.setLineWidth(0.6)
+            canvas.line(left_m, page_h - 41.0, page_w - right_m, page_h - 41.0)
+            canvas.restoreState()
+
+        doc.build(story, onFirstPage=_draw_cust_first, onLaterPages=_draw_cust_later)
+        buffer.seek(0)
+        return buffer.getvalue()
+
     customer = payload.get("customer") or {}
     details = payload.get("details") or {}
     is_multiday = bool(payload.get("is_multiday"))
@@ -830,6 +1229,73 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
     company = payload.get("company") or {}
     customer = payload.get("customer") or {}
     details = payload.get("details") or {}
+    title = str(payload.get("title") or "Tour Quotation")
+    vehicle_name = str(payload.get("vehicle_name") or "Tourist Vehicle")
+
+    # Strict Customer-Safe WhatsApp message by default (`customer_safe=True`)
+    if payload.get("customer_safe", True) is not False:
+        cview = _extract_customer_view_data(payload)
+        trip_label = _tour_type_display(payload, customer_safe=True)
+        lines = [
+            f"*{str(company.get('name') or 'RITHISH TOURS & TRAVELS').upper()}*",
+            f"_{company.get('tagline') or 'South India Tour Packages & Tourist Vehicle Rentals'}_",
+        ]
+        if company.get("website"):
+            lines.append(f"Website: {company['website']}")
+        if company.get("phone"):
+            lines.append(f"Phone: {company['phone']}")
+        lines.append("------------------------")
+        if cview["quotation_number"]:
+            lines.append(f"*Quotation #:* {cview['quotation_number']}")
+        lines.extend([
+            f"*Trip Type:* {trip_label}",
+            f"*Trip:* {title}",
+            f"*Vehicle:* {vehicle_name}",
+            f"*Duration:* {cview['duration_label']}",
+        ])
+        if cview["starting_location"]:
+            lines.append(f"*Starting Location:* {cview['starting_location']}")
+        if cview["destination_summary"]:
+            lines.append(f"*Destinations:* {', '.join(cview['destination_summary'])}")
+        lines.append(f"*Total KM Coverage:* {format_km_precise(cview['total_km'])} km")
+        if customer.get("name"):
+            lines.append(f"*Customer:* {customer['name']}")
+        if customer.get("phone"):
+            lines.append(f"*Phone:* {customer['phone']}")
+        if customer.get("pickup_date"):
+            date_line = customer["pickup_date"]
+            if customer.get("return_date"):
+                date_line += f" to {customer['return_date']}"
+            if customer.get("pickup_time"):
+                date_line += f" ({customer['pickup_time']})"
+            lines.append(f"*Travel Date:* {date_line}")
+        if customer.get("passengers"):
+            lines.append(f"*Passengers:* {customer['passengers']}")
+
+        toll_lbl = "Toll Charges (Est.)" if cview["toll_is_estimate"] else "Toll Charges"
+        park_lbl = "Parking Charges (Est.)" if cview["parking_is_estimate"] else "Parking Charges"
+        lines.extend([
+            "------------------------",
+            f"- Total Rental: {_fmt_inr_symbol(cview['total_rental'])}",
+            f"- {toll_lbl}: {_fmt_inr_symbol(cview['toll'])}",
+            f"- {park_lbl}: {_fmt_inr_symbol(cview['parking'])}",
+            f"- Driver Batta: {_fmt_inr_symbol(cview['driver_bata'])}",
+        ])
+        if cview["other"] > 0:
+            lines.append(f"- {cview['other_label']}: {_fmt_inr_symbol(cview['other'])}")
+        if cview["discount"] > 0:
+            lines.append(f"- Discount: -{_fmt_inr_symbol(cview['discount'])}")
+        lines.extend([
+            "------------------------",
+            f"*FINAL TRIP AMOUNT: {_fmt_inr_symbol(cview['final_amount'])}*",
+            "------------------------",
+        ])
+        if customer.get("notes"):
+            lines.append(f"Note: {customer['notes']}")
+        lines.append(f"_{company.get('terms') or 'Toll, parking, inter-state permit & GST extra at actuals.'}_")
+        lines.append(f"Thank you for choosing {company.get('name') or 'Rithish Tours & Travels'}!")
+        return "\n".join(lines)
+
     is_multiday = bool(payload.get("is_multiday"))
     tour_type_raw = str(payload.get("tour_type") or details.get("tour_type") or "").strip().lower()
     if tour_type_raw == "local_sightseeing":
@@ -838,8 +1304,6 @@ def format_whatsapp_quotation(payload: dict[str, Any]) -> str:
         tour_type_label = "Multi-Day Tour Package"
     else:
         tour_type_label = "One-Day Trip"
-    title = str(payload.get("title") or "Tour Quotation")
-    vehicle_name = str(payload.get("vehicle_name") or "Tourist Vehicle")
     total_km = _safe_float(payload.get("total_km"))
     total_cost = _safe_float(payload.get("total_cost"))
 

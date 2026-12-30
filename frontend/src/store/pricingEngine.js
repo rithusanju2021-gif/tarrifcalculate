@@ -836,3 +836,263 @@ export function calculateMultiDayTour(
     final_amount_paise: Number(finalP),
   };
 }
+
+/**
+ * Generates a unique, human-readable quotation number: RTT-YYYYMMDD-XXXX.
+ */
+export function generateQuotationNumber(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const rand = String(Math.floor(1000 + Math.random() * 9000));
+  return `RTT-${y}${m}${d}-${rand}`;
+}
+
+function isConfiguredNum(val) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return false;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0;
+}
+
+/**
+ * Single shared calculation source for Unified Local, One-Day & Multi-Day pricing.
+ * Automatically resolves vehicle rental, included KM, extra KM, fuel, driver batta,
+ * configurable toll & parking estimates, and optional admin adjustments using exact
+ * BigInt integer-paise arithmetic. Never silently assumes missing config is zero.
+ */
+export function computeUnifiedQuotation({
+  tripMode = 'one_day',           // 'local' | 'one_day' | 'multi_day'
+  totalKm = 0,
+  tripDays = 1,
+  stopsCount = 0,
+  vehicleName = '',
+  vehicleTariff = null,
+  tariffRule = null,
+  adminAdjustments = null,
+  rentalDays = null,              // multi-day computed days override
+  dayBreakdown = null,            // optional pre-computed multi-day rental days
+  quotationNumber = '',
+}) {
+  const mode = ['local', 'one_day', 'multi_day'].includes(tripMode) ? tripMode : 'one_day';
+  const vt = vehicleTariff || {};
+  const rule = tariffRule || {};
+  const adj = adminAdjustments || {};
+  const warnings = [];
+
+  const kmP = parseToScaledBigInt(totalKm, '0', 2);
+  const kmNum = paiseToNumber(kmP);
+  const minDays = Math.max(1, parseInt(vt.min_billing_days, 10) || 1);
+  const rawDays = Math.max(1, parseInt(rentalDays ?? tripDays, 10) || 1);
+  const chargeableDays = mode === 'multi_day' ? Math.max(rawDays, minDays) : rawDays;
+  const daysBig = BigInt(chargeableDays);
+
+  // Resolve calculation method
+  const resolvedMethod =
+    adj.method ||
+    (mode === 'one_day' ? vt.one_day_tariff_method : mode === 'multi_day' ? vt.multi_day_tariff_method : null) ||
+    rule.method ||
+    'day_rent';
+  const method = SUPPORTED_METHODS.includes(resolvedMethod) ? resolvedMethod : 'day_rent';
+
+  // Resolve vehicle rental rates (never silently default missing config to 0 without warning!)
+  const pickNum = (...candidates) => {
+    for (const c of candidates) {
+      if (isConfiguredNum(c)) return Number(c);
+    }
+    return null;
+  };
+
+  const dayRentVal =
+    mode === 'local'
+      ? pickNum(adj.day_rent, vt.local_rent, vt.day_rent)
+      : pickNum(adj.day_rent, vt.day_rent);
+  const includedKmVal =
+    mode === 'local'
+      ? pickNum(adj.included_km, vt.local_included_km, rule.included_km, vt.included_km)
+      : pickNum(adj.included_km, vt.included_km, rule.included_km);
+  const extraKmRateVal =
+    mode === 'local'
+      ? pickNum(adj.extra_km_rate, vt.local_extra_km_rate, vt.extra_km_rate, vt.km_rate)
+      : pickNum(adj.extra_km_rate, vt.extra_km_rate, vt.km_rate);
+  const kmRateVal = pickNum(adj.km_rate, vt.km_rate, vt.extra_km_rate);
+  const fuelRateVal = pickNum(adj.fuel_cost_per_km, vt.fuel_cost_per_km);
+
+  // Emit clear warnings when core rental rates are missing
+  if ((method === 'day_rent' || method === 'day_rent_fuel' || method === 'fixed_daily' || method === 'hybrid') && dayRentVal === null) {
+    warnings.push(`Daily rental rate is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles or enter an Admin Adjustment.`);
+  }
+  if (method === 'day_rent' && includedKmVal === null) {
+    warnings.push(`Included KM allowance is not configured for ${mode.replace('_', ' ')} mode. Using 0 km until configured in Vehicles / Tariff Settings.`);
+  }
+  if (method === 'day_rent' && extraKmRateVal === null) {
+    warnings.push(`Extra KM rate is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles or enter an Admin Adjustment.`);
+  }
+  if ((method === 'km_wise' || method === 'per_km' || method === 'per_km_flat') && kmRateVal === null) {
+    warnings.push(`Per-KM rate is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles or enter an Admin Adjustment.`);
+  }
+  if (method === 'day_rent_fuel' && fuelRateVal === null) {
+    warnings.push(`Fuel rate per KM is not configured for ${vehicleName || 'this vehicle'}. Configure it in Vehicles or enter an Admin Adjustment.`);
+  }
+
+  // Compute rental subtotal using exact BigInt engine (zero duplicate math!)
+  let baseRentalP = 0n;
+  let extraKmChargeP = 0n;
+  let fuelChargeP = 0n;
+  let includedKmTotal = 0;
+  let extraKmTotal = 0;
+  let internalFormula = '';
+  let computedDayList = [];
+
+  if (mode === 'multi_day' && Array.isArray(dayBreakdown) && dayBreakdown.length > 0) {
+    computedDayList = dayBreakdown;
+    for (const d of dayBreakdown) {
+      baseRentalP += BigInt(d.base_rental_paise || 0);
+      extraKmChargeP += BigInt(d.extra_km_charge_paise || 0);
+      fuelChargeP += BigInt(d.fuel_charge_paise || 0);
+      includedKmTotal += Number(d.included_distance_km || 0);
+      extraKmTotal += Number(d.extra_distance_km || 0);
+    }
+    internalFormula = `Sum of ${dayBreakdown.length} day segment(s)`;
+  } else {
+    const core = calculateTripTariff({
+      actual_km: kmNum,
+      trip_days: chargeableDays,
+      min_billing_days: 1,
+      tariff_method: method,
+      day_rent: dayRentVal ?? 0,
+      included_km: includedKmVal ?? 0,
+      included_km_scope: 'per_day',
+      extra_km_rate: extraKmRateVal ?? 0,
+      km_rate: kmRateVal ?? 0,
+      min_km_per_day: pickNum(vt.min_km_per_day, includedKmVal) ?? 0,
+      fuel_cost_per_km: fuelRateVal ?? 0,
+      driver_bata: 0,
+      driver_bata_mode: 'total',
+      manual_driver_bata_total: 0,
+      vehicle_name: vehicleName,
+    });
+    baseRentalP = BigInt(core.base_rental_paise);
+    extraKmChargeP = BigInt(core.extra_km_charge_paise);
+    fuelChargeP = BigInt(core.fuel_charge_paise);
+    includedKmTotal = core.included_distance_km;
+    extraKmTotal = core.extra_distance_km;
+    internalFormula = core.formula;
+  }
+
+  const totalRentalP = baseRentalP + extraKmChargeP + fuelChargeP;
+
+  // ── Driver Batta (automatic from vehicle/central rule × days, OR admin override) ──
+  let driverBataP = 0n;
+  let driverBataSource = 'UNCONFIGURED';
+  if (isConfiguredNum(adj.driver_bata)) {
+    driverBataP = parseToScaledBigInt(adj.driver_bata, '0', 2);
+    driverBataSource = 'ADMIN_OVERRIDE';
+  } else if (isConfiguredNum(vt.driver_bata)) {
+    driverBataP = parseToScaledBigInt(vt.driver_bata, '0', 2) * daysBig;
+    driverBataSource = 'VEHICLE_AUTO';
+  } else if (isConfiguredNum(rule.driver_bata_per_day)) {
+    driverBataP = parseToScaledBigInt(rule.driver_bata_per_day, '0', 2) * daysBig;
+    driverBataSource = 'CENTRAL_AUTO';
+  } else {
+    warnings.push('Driver batta is not configured. Set per-day batta in Tariff Settings / Vehicles or enter an Admin Adjustment.');
+  }
+
+  // ── Toll Allowance (configurable estimate — NO live toll API!) ──
+  const tollMode = ['per_trip', 'per_day', 'per_km'].includes(rule.toll_mode) ? rule.toll_mode : 'per_trip';
+  let tollP = 0n;
+  let tollSource = 'UNCONFIGURED';
+  let tollIsEstimate = false;
+  if (isConfiguredNum(adj.toll)) {
+    tollP = parseToScaledBigInt(adj.toll, '0', 2);
+    tollSource = 'ADMIN_OVERRIDE';
+  } else if (isConfiguredNum(rule.toll_value)) {
+    const tvP = parseToScaledBigInt(rule.toll_value, '0', 2);
+    if (tollMode === 'per_day') tollP = tvP * daysBig;
+    else if (tollMode === 'per_km') tollP = mulPaise(kmP, tvP);
+    else tollP = tvP;
+    tollSource = 'ESTIMATE_AUTO';
+    tollIsEstimate = true;
+  } else {
+    warnings.push('Toll estimate is not configured (no live toll API). Configure an allowance in Tariff Settings or enter an Admin Adjustment.');
+  }
+
+  // ── Parking Allowance (configurable estimate — NO live parking API!) ──
+  const parkingMode = ['per_trip', 'per_day', 'per_stop'].includes(rule.parking_mode) ? rule.parking_mode : 'per_trip';
+  let parkingP = 0n;
+  let parkingSource = 'UNCONFIGURED';
+  let parkingIsEstimate = false;
+  if (isConfiguredNum(adj.parking)) {
+    parkingP = parseToScaledBigInt(adj.parking, '0', 2);
+    parkingSource = 'ADMIN_OVERRIDE';
+  } else if (isConfiguredNum(rule.parking_value)) {
+    const pvP = parseToScaledBigInt(rule.parking_value, '0', 2);
+    if (parkingMode === 'per_day') parkingP = pvP * daysBig;
+    else if (parkingMode === 'per_stop') parkingP = pvP * BigInt(Math.max(1, parseInt(stopsCount, 10) || 1));
+    else parkingP = pvP;
+    parkingSource = 'ESTIMATE_AUTO';
+    parkingIsEstimate = true;
+  } else {
+    warnings.push('Parking estimate is not configured (no live parking API). Configure an allowance in Tariff Settings or enter an Admin Adjustment.');
+  }
+
+  // ── Other Configured Charges (optional) ──
+  let otherP = 0n;
+  let otherSource = 'NONE';
+  const otherLabel = String(adj.other_label || rule.extra_charge_label || 'Other Charges').trim() || 'Other Charges';
+  if (isConfiguredNum(adj.other)) {
+    otherP = parseToScaledBigInt(adj.other, '0', 2);
+    otherSource = 'ADMIN_OVERRIDE';
+  } else if (isConfiguredNum(rule.extra_charge_value)) {
+    otherP = parseToScaledBigInt(rule.extra_charge_value, '0', 2);
+    otherSource = 'CENTRAL_AUTO';
+  }
+
+  const grossP = totalRentalP + driverBataP + tollP + parkingP + otherP;
+  const rawDiscP = isConfiguredNum(adj.discount) ? parseToScaledBigInt(adj.discount, '0', 2) : 0n;
+  const appliedDiscP = rawDiscP > grossP ? grossP : rawDiscP;
+  const finalP = grossP > appliedDiscP ? grossP - appliedDiscP : 0n;
+
+  return {
+    quotation_number: quotationNumber || generateQuotationNumber(),
+    trip_mode: mode,
+    method,
+    chargeable_days: chargeableDays,
+    total_km: kmNum,
+    included_km: Math.round(includedKmTotal * 100) / 100,
+    extra_km: Math.round(extraKmTotal * 100) / 100,
+    base_rental: paiseToNumber(baseRentalP),
+    base_rental_paise: Number(baseRentalP),
+    extra_km_charge: paiseToNumber(extraKmChargeP),
+    extra_km_charge_paise: Number(extraKmChargeP),
+    fuel_charge: paiseToNumber(fuelChargeP),
+    fuel_charge_paise: Number(fuelChargeP),
+    total_rental: paiseToNumber(totalRentalP),
+    total_rental_paise: Number(totalRentalP),
+    driver_bata: paiseToNumber(driverBataP),
+    driver_bata_paise: Number(driverBataP),
+    driver_bata_source: driverBataSource,
+    toll: paiseToNumber(tollP),
+    toll_paise: Number(tollP),
+    toll_source: tollSource,
+    toll_mode: tollMode,
+    toll_is_estimate: tollIsEstimate,
+    parking: paiseToNumber(parkingP),
+    parking_paise: Number(parkingP),
+    parking_source: parkingSource,
+    parking_mode: parkingMode,
+    parking_is_estimate: parkingIsEstimate,
+    other: paiseToNumber(otherP),
+    other_paise: Number(otherP),
+    other_label: otherLabel,
+    other_source: otherSource,
+    discount: paiseToNumber(appliedDiscP),
+    discount_paise: Number(appliedDiscP),
+    gross_total: paiseToNumber(grossP),
+    gross_total_paise: Number(grossP),
+    final_amount: paiseToNumber(finalP),
+    final_amount_paise: Number(finalP),
+    warnings,
+    internal_formula: internalFormula,
+    day_breakdown: computedDayList,
+  };
+}

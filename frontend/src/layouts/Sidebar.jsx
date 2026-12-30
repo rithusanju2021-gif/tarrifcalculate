@@ -1,23 +1,19 @@
 import React from 'react';
 import {
   LayoutDashboard,
-  Navigation,
-  CalendarDays,
+  Calculator,
   Car,
   SlidersHorizontal,
   History,
   MapPin,
-  Compass,
 } from 'lucide-react';
 import { useSessionHistoryStore } from '../store/useSessionHistoryStore';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', sublabel: 'Overview & Quick Actions', icon: LayoutDashboard },
-  { id: 'sightseeing', label: 'Local Sightseeing', sublabel: 'Independent Local Module', icon: Compass },
-  { id: 'oneday', label: 'One-Day Trip', sublabel: 'Stops & Day Quotation', icon: Navigation },
-  { id: 'multiday', label: 'Multi-Day Tour', sublabel: 'Custom Tour Packages', icon: CalendarDays },
-  { id: 'vehicles', label: 'Vehicles', sublabel: 'Names Only (Manual Rates)', icon: Car },
-  { id: 'tariffs', label: 'Tariff Settings', sublabel: 'Destinations, Rules & Backup', icon: SlidersHorizontal },
+  { id: 'calculator', label: 'Tariff Calculator', sublabel: 'Local, 1-Day & Multi-Day', icon: Calculator },
+  { id: 'vehicles', label: 'Vehicles', sublabel: 'Fleet & Optional Rates', icon: Car },
+  { id: 'tariffs', label: 'Tariff Settings', sublabel: 'Auto Rules & Destinations', icon: SlidersHorizontal },
   { id: 'history', label: 'Session History', sublabel: 'Current Tab Quotes', icon: History },
 ];
 
@@ -115,7 +111,7 @@ export default function Sidebar({ activeTab, setActiveTab }) {
           <MapPin size={14} />
           <span>Service Coverage</span>
         </div>
-        Tamil Nadu, Kerala &amp; Tirupati (Interstate) + Custom Locations
+        Tamil Nadu, Kerala, Karnataka, Andhra Pradesh, Telangana &amp; Puducherry + Custom Locations
       </div>
     </aside>
   );

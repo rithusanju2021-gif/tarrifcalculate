@@ -1,20 +1,16 @@
 import React from 'react';
 import {
   LayoutDashboard,
-  Navigation,
-  CalendarDays,
+  Calculator,
   Car,
   SlidersHorizontal,
   History,
-  Compass,
 } from 'lucide-react';
 import { useSessionHistoryStore } from '../store/useSessionHistoryStore';
 
 const MOBILE_ITEMS = [
   { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-  { id: 'sightseeing', label: 'Local', icon: Compass },
-  { id: 'oneday', label: '1-Day', icon: Navigation },
-  { id: 'multiday', label: 'Multi', icon: CalendarDays },
+  { id: 'calculator', label: 'Calculate', icon: Calculator },
   { id: 'vehicles', label: 'Fleet', icon: Car },
   { id: 'tariffs', label: 'Rules', icon: SlidersHorizontal },
   { id: 'history', label: 'Saved', icon: History },

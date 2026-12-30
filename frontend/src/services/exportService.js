@@ -209,12 +209,181 @@ export function buildWhatsAppUrl(text, phone = '') {
   return `${base}?text=${encodeURIComponent(text)}`;
 }
 
+export function extractCustomerViewData(payload = {}) {
+  const details = payload.details || {};
+  const isMulti = Boolean(payload.is_multiday);
+  const totalKm = safeNum(payload.total_km);
+  const totalCost = safeNum(payload.total_cost);
+  const quotationNumber = String(payload.quotation_number || details.quotation_number || '').trim();
+
+  let startLoc = String(details.starting_location || '').trim();
+  const dests = (details.destination_summary || []).map((d) => String(d || '').trim()).filter(Boolean);
+  const itineraryNamesOnly = [];
+
+  if (isMulti && Array.isArray(details.itinerary_names_only) && details.itinerary_names_only.length > 0) {
+    details.itinerary_names_only.forEach((d, idx) => {
+      if (!d || typeof d !== 'object') return;
+      const places = (d.places || []).map((p) => String(p || '').trim()).filter(Boolean);
+      itineraryNamesOnly.push({
+        day_number: d.day_number || idx + 1,
+        title: String(d.title || `Day ${idx + 1}`).trim(),
+        overnight_halt: String(d.overnight_halt || '').trim(),
+        places,
+      });
+      if (!startLoc && places.length) startLoc = places[0];
+      places.forEach((p) => { if (!dests.includes(p)) dests.push(p); });
+    });
+  } else if (isMulti && Array.isArray(details.days)) {
+    details.days.forEach((d, idx) => {
+      if (!d || typeof d !== 'object') return;
+      const places = (d.stops || []).map((s) => String(s?.name || s?.display_name || '').trim()).filter(Boolean);
+      itineraryNamesOnly.push({
+        day_number: d.day_number || idx + 1,
+        title: String(d.title || `Day ${idx + 1}`).trim(),
+        overnight_halt: String(d.overnight_halt || '').trim(),
+        places,
+      });
+      if (!startLoc && places.length) startLoc = places[0];
+      places.forEach((p) => { if (!dests.includes(p)) dests.push(p); });
+    });
+  } else if (!dests.length) {
+    (details.stops || []).forEach((s) => {
+      const n = String(s?.name || s?.display_name || '').trim();
+      if (n && !dests.includes(n)) dests.push(n);
+    });
+    if (!startLoc && dests.length) startLoc = dests[0];
+  }
+
+  const daysCount = itineraryNamesOnly.length || details.summary?.chargeable_days || details.calculation?.chargeable_days || 1;
+  const durationLabel = String(details.duration_label || `${daysCount} ${daysCount === 1 ? 'Day' : 'Days'}`).trim();
+
+  if (details.customer_charges && typeof details.customer_charges === 'object') {
+    const cc = details.customer_charges;
+    return {
+      quotation_number: quotationNumber,
+      starting_location: startLoc,
+      destination_summary: dests,
+      itinerary_names_only: itineraryNamesOnly,
+      duration_label: durationLabel,
+      total_km: totalKm,
+      total_rental: safeNum(cc.total_rental),
+      toll: safeNum(cc.toll),
+      toll_is_estimate: Boolean(cc.toll_is_estimate),
+      parking: safeNum(cc.parking),
+      parking_is_estimate: Boolean(cc.parking_is_estimate),
+      driver_bata: safeNum(cc.driver_bata),
+      other: safeNum(cc.other),
+      other_label: String(cc.other_label || 'Other Charges').trim() || 'Other Charges',
+      discount: safeNum(cc.discount),
+      final_amount: cc.final_amount !== undefined ? safeNum(cc.final_amount) : totalCost,
+    };
+  }
+
+  if (isMulti) {
+    const summary = details.summary || {};
+    const exp = collectMultidayExpenses(details.days || [], summary);
+    const totalRental = exp.base_rental + exp.extra_km_charge + exp.fuel_charge + exp.min_day_adjustment;
+    const otherAmt = exp.permit + exp.additional + exp.other + exp.custom_expenses_total + exp.unitemized_additional + exp.night_charge;
+    return {
+      quotation_number: quotationNumber,
+      starting_location: startLoc,
+      destination_summary: dests,
+      itinerary_names_only: itineraryNamesOnly,
+      duration_label: durationLabel,
+      total_km: totalKm,
+      total_rental: Math.round(totalRental * 100) / 100,
+      toll: exp.toll,
+      toll_is_estimate: false,
+      parking: exp.parking,
+      parking_is_estimate: false,
+      driver_bata: exp.driver_bata_total,
+      other: Math.round(otherAmt * 100) / 100,
+      other_label: exp.other > 0 && otherAmt === exp.other ? exp.other_label : 'Other Charges',
+      discount: exp.discount_amount,
+      final_amount: totalCost,
+    };
+  }
+
+  const calc = details.calculation || {};
+  const ch = extractCharges(calc.additional_charges);
+  const totalRental = safeNum(calc.base_rental) + safeNum(calc.extra_km_charge) + safeNum(calc.fuel_charge);
+  const otherAmt = ch.permit + ch.additional + ch.other + ch.custom_expenses_total + safeNum(calc.night_charge);
+  return {
+    quotation_number: quotationNumber,
+    starting_location: startLoc,
+    destination_summary: dests,
+    itinerary_names_only: [],
+    duration_label: durationLabel,
+    total_km: totalKm,
+    total_rental: Math.round(totalRental * 100) / 100,
+    toll: ch.toll,
+    toll_is_estimate: false,
+    parking: ch.parking,
+    parking_is_estimate: false,
+    driver_bata: safeNum(calc.driver_bata_total),
+    other: Math.round(otherAmt * 100) / 100,
+    other_label: ch.other > 0 && otherAmt === ch.other ? ch.other_label : 'Other Charges',
+    discount: safeNum(calc.discount_amount),
+    final_amount: totalCost,
+  };
+}
+
 export function buildLocalWhatsAppText(payload) {
   const company = payload.company || {};
   const customer = payload.customer || {};
   const details = payload.details || {};
   const isMulti = Boolean(payload.is_multiday);
   const tRaw = String(payload.tour_type || details.tour_type || '').toLowerCase();
+
+  // Strict Customer-Safe WhatsApp message by default (`customer_safe !== false`)
+  if (payload.customer_safe !== false) {
+    const cview = extractCustomerViewData(payload);
+    const tripLabel = tRaw === 'local_sightseeing' || tRaw === 'local' ? 'Local Trip' : (isMulti || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
+    const lines = [
+      `*${String(company.name || 'RITHISH TOURS & TRAVELS').toUpperCase()}*`,
+      `_${company.tagline || 'South India Tour Packages & Tourist Vehicle Rentals'}_`,
+    ];
+    if (company.website) lines.push(`Website: ${company.website}`);
+    if (company.phone) lines.push(`Phone: ${company.phone}`);
+    lines.push('------------------------');
+    if (cview.quotation_number) lines.push(`*Quotation #:* ${cview.quotation_number}`);
+    lines.push(
+      `*Trip Type:* ${tripLabel}`,
+      `*Trip:* ${payload.title || 'Tour Quotation'}`,
+      `*Vehicle:* ${payload.vehicle_name || 'Tourist Vehicle'}`,
+      `*Duration:* ${cview.duration_label}`
+    );
+    if (cview.starting_location) lines.push(`*Starting Location:* ${cview.starting_location}`);
+    if (cview.destination_summary.length) lines.push(`*Destinations:* ${cview.destination_summary.join(', ')}`);
+    lines.push(`*Total KM Coverage:* ${formatKm(cview.total_km)} km`);
+    if (customer.name) lines.push(`*Customer:* ${customer.name}`);
+    if (customer.phone) lines.push(`*Phone:* ${customer.phone}`);
+    if (customer.pickup_date) {
+      lines.push(
+        `*Travel Date:* ${customer.pickup_date}${customer.return_date ? ` to ${customer.return_date}` : ''}${customer.pickup_time ? ` (${customer.pickup_time})` : ''}`
+      );
+    }
+    if (customer.passengers) lines.push(`*Passengers:* ${customer.passengers}`);
+    lines.push(
+      '------------------------',
+      `- Total Rental: ₹${formatINR(cview.total_rental)}`,
+      `- ${cview.toll_is_estimate ? 'Toll Charges (Est.)' : 'Toll Charges'}: ₹${formatINR(cview.toll)}`,
+      `- ${cview.parking_is_estimate ? 'Parking Charges (Est.)' : 'Parking Charges'}: ₹${formatINR(cview.parking)}`,
+      `- Driver Batta: ₹${formatINR(cview.driver_bata)}`
+    );
+    if (cview.other > 0) lines.push(`- ${cview.other_label}: ₹${formatINR(cview.other)}`);
+    if (cview.discount > 0) lines.push(`- Discount: -₹${formatINR(cview.discount)}`);
+    lines.push(
+      '------------------------',
+      `*FINAL TRIP AMOUNT: ₹${formatINR(cview.final_amount)}*`,
+      '------------------------'
+    );
+    if (customer.notes) lines.push(`Note: ${customer.notes}`);
+    lines.push(`_${company.terms || 'Toll, parking, inter-state permit & GST extra at actuals.'}_`);
+    lines.push(`Thank you for choosing ${company.name || 'Rithish Tours & Travels'}!`);
+    return lines.join('\n');
+  }
+
   const tripTypeLabel = tRaw === 'local_sightseeing' ? 'Local Sightseeing' : (isMulti || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
   const totalKm = safeNum(payload.total_km);
   const totalCost = safeNum(payload.total_cost);
@@ -464,7 +633,125 @@ export async function downloadQuotationPdf(payload) {
     doc.line(margin, y, margin + maxW, y);
     y += 13;
 
-    // Overview box
+    // Strict Customer-Safe fallback PDF by default (`customer_safe !== false`)
+    if (payload.customer_safe !== false) {
+      const cview = extractCustomerViewData(payload);
+      const tRaw = String(payload.tour_type || details.tour_type || '').toLowerCase();
+      const tripTypeLabel = tRaw === 'local_sightseeing' || tRaw === 'local' ? 'Local Trip' : (payload.is_multiday || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
+
+      doc.setFillColor(248, 250, 252);
+      const ovH = customer.pickup_address ? 80 : 68;
+      doc.rect(margin, y - 9, maxW, ovH, 'F');
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.6);
+      doc.rect(margin, y - 9, maxW, ovH);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.0);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Quotation #: ${cview.quotation_number || '-'}`, margin + 6, y + 1);
+      doc.text(`Trip Type: ${tripTypeLabel}`, margin + maxW / 2 + 6, y + 1);
+      y += 12;
+      doc.text(`Quotation: ${payload.title || 'Tour Quotation'}`.slice(0, 46), margin + 6, y + 1);
+      doc.text(`Duration: ${cview.duration_label}`, margin + maxW / 2 + 6, y + 1);
+      y += 12;
+      doc.text(`Vehicle: ${payload.vehicle_name || 'Tourist Vehicle'}`, margin + 6, y + 1);
+      doc.text(`Passengers: ${customer.passengers || '-'}`, margin + maxW / 2 + 6, y + 1);
+      y += 12;
+      doc.text(`Customer: ${customer.name || '-'} (${customer.phone || '-'})`, margin + 6, y + 1);
+      doc.text(`Dates: ${customer.pickup_date || '-'}${customer.return_date ? ` to ${customer.return_date}` : ''}`, margin + maxW / 2 + 6, y + 1);
+      y += 12;
+      doc.text(`Start: ${cview.starting_location || '-'}`.slice(0, 46), margin + 6, y + 1);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Total KM Coverage: ${formatKm(cview.total_km)} km`, margin + maxW / 2 + 6, y + 1);
+      doc.setFont('helvetica', 'normal');
+      y += 12;
+      if (customer.pickup_address) {
+        doc.text(`Pickup: ${customer.pickup_address}`.slice(0, 96), margin + 6, y + 1);
+        y += 12;
+      }
+      y += 12;
+
+      if (cview.itinerary_names_only.length > 0) {
+        ensureSpace(24);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(15, 41, 66);
+        doc.text('Destination Summary', margin, y);
+        y += 12;
+        writePairRow('Day', 'Places Covered', true, [226, 232, 240]);
+        cview.itinerary_names_only.forEach((d) => {
+          const text = `${d.places.length ? d.places.join(' -> ') : d.title}${d.overnight_halt ? ` (Night Halt: ${d.overnight_halt})` : ''}`;
+          const lines = doc.splitTextToSize(text, maxW * 0.80);
+          const rowH = Math.max(14, lines.length * 10 + 4);
+          ensureSpace(rowH);
+          doc.setDrawColor(203, 213, 225);
+          doc.rect(margin, y - 9, maxW, rowH);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.8);
+          doc.setTextColor(15, 41, 66);
+          doc.text(`Day ${d.day_number}`, margin + 6, y + 1);
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor(30, 41, 59);
+          lines.forEach((ln, li) => doc.text(ln, margin + maxW * 0.16, y + 1 + li * 10));
+          y += rowH;
+        });
+        y += 10;
+      } else if (cview.destination_summary.length > 0) {
+        ensureSpace(26);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(15, 41, 66);
+        doc.text('Destination Summary', margin, y);
+        y += 12;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.0);
+        const lines = doc.splitTextToSize(cview.destination_summary.join(', '), maxW - 12);
+        lines.forEach((ln) => { ensureSpace(11); doc.text(ln, margin, y); y += 11; });
+        y += 8;
+      }
+
+      ensureSpace(160);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 41, 66);
+      doc.text('Price Summary', margin, y);
+      y += 12;
+      writePairRow('Quotation Summary', 'Amount / Coverage', true, [226, 232, 240]);
+      writePairRow('Total Kilometre Coverage', `${formatKm(cview.total_km)} km`, true);
+      writePairRow('Total Rental', `Rs. ${formatINR(cview.total_rental)}`);
+      writePairRow(cview.toll_is_estimate ? 'Toll Charges (Estimated)' : 'Toll Charges', `Rs. ${formatINR(cview.toll)}`);
+      writePairRow(cview.parking_is_estimate ? 'Parking Charges (Estimated)' : 'Parking Charges', `Rs. ${formatINR(cview.parking)}`);
+      writePairRow('Driver Batta', `Rs. ${formatINR(cview.driver_bata)}`);
+      if (cview.other > 0) writePairRow(cview.other_label, `Rs. ${formatINR(cview.other)}`);
+      if (cview.discount > 0) writePairRow('Discount', `-Rs. ${formatINR(cview.discount)}`);
+      writePairRow('Final Trip Amount', `Rs. ${formatINR(cview.final_amount)}`, true, [248, 250, 252]);
+
+      ensureSpace(64);
+      y += 6;
+      doc.setFillColor(15, 41, 66);
+      doc.rect(margin, y, maxW, 28, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(255, 255, 255);
+      doc.text('GRAND TOTAL QUOTATION', margin + 10, y + 18);
+      doc.setTextColor(253, 230, 138);
+      doc.text(`Rs. ${formatINR(cview.final_amount)}`, margin + maxW - 10, y + 18, { align: 'right' });
+      y += 38;
+      if (customer.notes) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.8);
+        doc.setTextColor(51, 65, 85);
+        doc.splitTextToSize(`Trip Notes: ${customer.notes}`, maxW).forEach((ln) => { ensureSpace(10.5); doc.text(ln, margin, y); y += 10.5; });
+      }
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.3);
+      doc.setTextColor(100, 116, 139);
+      doc.splitTextToSize(`Terms & Conditions: ${company.terms || 'Toll, parking, permit & GST extra at actuals.'}`, maxW).forEach((ln) => { ensureSpace(9.5); doc.text(ln, margin, y); y += 9.5; });
+      doc.save(`RTT_${safeName}.pdf`);
+      return { source: 'client_fallback' };
+    }
+
+    // Overview box (admin mode: customer_safe === false)
     doc.setFillColor(248, 250, 252);
     doc.rect(margin, y - 9, maxW, customer.pickup_address ? 56 : 44, 'F');
     doc.setDrawColor(203, 213, 225);

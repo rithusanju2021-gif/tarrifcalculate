@@ -63,3 +63,19 @@ test('TN_KERALA_DESTINATIONS covers every requested destination with zero distan
     assert.equal(d.day_rent, undefined);
   }
 });
+
+test('Combined predefined destination catalog covers all 6 South Indian states', async () => {
+  const { PREDEFINED_DESTINATIONS } = await import('../store/useDestinationStore.js');
+  const states = new Set(PREDEFINED_DESTINATIONS.map((d) => d.state));
+  for (const requiredState of [
+    'Tamil Nadu',
+    'Kerala',
+    'Karnataka',
+    'Andhra Pradesh',
+    'Telangana',
+    'Puducherry',
+  ]) {
+    assert.ok(states.has(requiredState), `Missing state in PREDEFINED_DESTINATIONS: ${requiredState}`);
+  }
+  assert.ok(PREDEFINED_DESTINATIONS.length >= 100);
+});

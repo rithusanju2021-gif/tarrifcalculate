@@ -34,6 +34,7 @@ test('buildLocalWhatsAppText renders one-day Day-Rent with fuel & complete expen
   const text = buildLocalWhatsAppText({
     title: 'Madurai Two-Day Day-Rent',
     vehicle_name: 'Innova Crysta',
+    customer_safe: false,
     is_multiday: false,
     total_km: calc.total_coverage_km,
     total_cost: calc.final_amount,
@@ -67,6 +68,7 @@ test('buildLocalWhatsAppText renders Day-Rent included KM scope, extra KM & cust
   const text = buildLocalWhatsAppText({
     title: 'Two-Day Per-Trip Included KM',
     vehicle_name: 'Custom SUV',
+    customer_safe: false,
     is_multiday: false,
     total_km: calc.total_coverage_km,
     total_cost: calc.final_amount,
@@ -96,6 +98,7 @@ test('buildLocalWhatsAppText renders Local Sightseeing without seating capacity'
     vehicle_name: 'Toyota Innova Crysta',
     seating_capacity: 7,
     tour_type: 'local_sightseeing',
+    customer_safe: false,
     is_multiday: false,
     total_km: 80,
     total_cost: calc.final_amount,
@@ -120,6 +123,7 @@ test('buildLocalWhatsAppText renders multi-day day-wise summary & combined expen
   const text = buildLocalWhatsAppText({
     title: 'Mixed 2-Day Tour',
     vehicle_name: 'Maruti Ertiga',
+    customer_safe: false,
     is_multiday: true,
     total_km: tour.total_coverage_km,
     total_cost: tour.final_amount,
@@ -137,4 +141,50 @@ test('buildLocalWhatsAppText renders multi-day day-wise summary & combined expen
   assert.ok(text.includes('Parking: ₹100.00'));
   assert.ok(text.includes('Additional Charges: ₹250.00'));
   assert.ok(text.includes('GRAND TOTAL: ₹11,000.00'));
+});
+
+test('buildLocalWhatsAppText defaults to strict customer-safe format without leg KM, daily KM, or formulas', () => {
+  const text = buildLocalWhatsAppText({
+    title: 'South India Customer Tour',
+    quotation_number: 'RTT-20261230-4321',
+    vehicle_name: 'Toyota Innova Crysta',
+    seating_capacity: 7,
+    tour_type: 'multi_day',
+    is_multiday: true,
+    total_km: 620,
+    total_cost: 12850,
+    customer: { name: 'Arun', phone: '9876543210', pickup_date: '2026-12-31' },
+    details: {
+      starting_location: 'Madurai',
+      destination_summary: ['Madurai', 'Rameswaram', 'Kanyakumari'],
+      duration_label: '3 Days',
+      itinerary_names_only: [
+        { day_number: 1, title: 'Day 1', places: ['Madurai', 'Rameswaram'], overnight_halt: 'Rameswaram' },
+        { day_number: 2, title: 'Day 2', places: ['Rameswaram', 'Kanyakumari'], overnight_halt: 'Kanyakumari' },
+      ],
+      customer_charges: {
+        total_rental: 9900,
+        toll: 900,
+        toll_is_estimate: true,
+        parking: 450,
+        parking_is_estimate: true,
+        driver_bata: 1600,
+        other: 0,
+        discount: 0,
+        final_amount: 12850,
+      },
+    },
+  });
+  assert.ok(text.includes('RTT-20261230-4321'));
+  assert.ok(text.includes('Total KM Coverage:* 620.00 km'));
+  assert.ok(text.includes('Total Rental: ₹9,900.00'));
+  assert.ok(text.includes('Toll Charges (Est.): ₹900.00'));
+  assert.ok(text.includes('Parking Charges (Est.): ₹450.00'));
+  assert.ok(text.includes('Driver Batta: ₹1,600.00'));
+  assert.ok(text.includes('FINAL TRIP AMOUNT: ₹12,850.00'));
+  assert.ok(!text.includes('×'));
+  assert.ok(!text.includes('Included KM'));
+  assert.ok(!text.includes('Extra KM'));
+  assert.ok(!text.includes('Seater') && !text.includes('Seats'));
+  assert.ok(!text.includes('Day 1 ('));
 });

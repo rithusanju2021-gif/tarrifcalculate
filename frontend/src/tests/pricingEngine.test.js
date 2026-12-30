@@ -208,3 +208,92 @@ test('Local Sightseeing KM adds cleanly to One-Day and Multi-Day Total Coverage 
   // (210*10+200) + (200*10+200) = 2300 + 2200 = 4500
   assert.equal(md.final_amount_paise, 450000);
 });
+
+test('computeUnifiedQuotation handles Local, One-Day, Multi-Day, estimates, overrides & null warnings', async () => {
+  const { computeUnifiedQuotation, generateQuotationNumber } = await import('../store/pricingEngine.js');
+
+  const qNum = generateQuotationNumber(new Date('2026-12-30T10:00:00Z'));
+  assert.match(qNum, /^RTT-20261230-\d{4}$/);
+
+  // 1. Missing config (null) MUST emit clear warnings — never silently treat missing as ₹0
+  const unconf = computeUnifiedQuotation({
+    tripMode: 'local',
+    totalKm: 120,
+    tripDays: 1,
+    vehicleName: 'Swift Dzire',
+    vehicleTariff: null,
+    tariffRule: { method: 'day_rent', included_km: null, driver_bata_per_day: null, toll_value: null, parking_value: null },
+  });
+  assert.ok(unconf.warnings.length >= 4);
+  assert.equal(unconf.driver_bata_source, 'UNCONFIGURED');
+  assert.equal(unconf.toll_source, 'UNCONFIGURED');
+  assert.equal(unconf.parking_source, 'UNCONFIGURED');
+
+  // 2. Explicit 0 means configured as ₹0 — ZERO warnings!
+  const explicitZero = computeUnifiedQuotation({
+    tripMode: 'local',
+    totalKm: 60,
+    tripDays: 1,
+    vehicleName: 'Swift Dzire',
+    vehicleTariff: { local_rent: 1500, local_included_km: 80, local_extra_km_rate: 12, driver_bata: 0 },
+    tariffRule: { method: 'day_rent', toll_mode: 'per_trip', toll_value: 0, parking_mode: 'per_trip', parking_value: 0 },
+  });
+  assert.equal(explicitZero.warnings.length, 0);
+  assert.equal(explicitZero.toll_is_estimate, true);
+  assert.equal(explicitZero.parking_is_estimate, true);
+  assert.equal(explicitZero.final_amount_paise, 150000);
+
+  // 3. Local Trip with included KM + extra KM (no double charging) + auto toll/parking estimates
+  const localOver = computeUnifiedQuotation({
+    tripMode: 'local',
+    totalKm: 110,
+    tripDays: 1,
+    stopsCount: 4,
+    vehicleName: 'Toyota Innova',
+    vehicleTariff: { local_rent: 2500, local_included_km: 80, local_extra_km_rate: 18, driver_bata: 400 },
+    tariffRule: { method: 'day_rent', toll_mode: 'per_km', toll_value: 2, parking_mode: 'per_stop', parking_value: 50 },
+  });
+  // rent=2500, extra=(110-80)*18=540, total_rental=3040, batta=400, toll=110*2=220, parking=4*50=200 => 3860
+  assert.equal(localOver.included_km, 80);
+  assert.equal(localOver.extra_km, 30);
+  assert.equal(localOver.total_rental_paise, 304000);
+  assert.equal(localOver.toll_paise, 22000);
+  assert.equal(localOver.parking_paise, 20000);
+  assert.equal(localOver.driver_bata_paise, 40000);
+  assert.equal(localOver.final_amount_paise, 386000);
+
+  // 4. Multi-Day scales per-day batta, toll, parking by chargeable days & honours min_billing_days
+  const multi = computeUnifiedQuotation({
+    tripMode: 'multi_day',
+    totalKm: 600,
+    tripDays: 2,
+    vehicleName: 'Innova Crysta',
+    vehicleTariff: { day_rent: 3000, included_km: 250, extra_km_rate: 18, driver_bata: 500, min_billing_days: 3, multi_day_tariff_method: 'day_rent' },
+    tariffRule: { method: 'day_rent', toll_mode: 'per_day', toll_value: 300, parking_mode: 'per_day', parking_value: 150 },
+  });
+  assert.equal(multi.chargeable_days, 3);
+  // 3 days rent=9000, included=750km (extra=0), batta=1500, toll=900, parking=450 => 11850
+  assert.equal(multi.total_rental_paise, 900000);
+  assert.equal(multi.driver_bata_paise, 150000);
+  assert.equal(multi.toll_paise, 90000);
+  assert.equal(multi.parking_paise, 45000);
+  assert.equal(multi.final_amount_paise, 1185000);
+
+  // 5. Admin adjustments REPLACE (never double-charge) automatic batta, toll & parking
+  const overridden = computeUnifiedQuotation({
+    tripMode: 'local',
+    totalKm: 110,
+    tripDays: 1,
+    stopsCount: 4,
+    vehicleName: 'Toyota Innova',
+    vehicleTariff: { local_rent: 2500, local_included_km: 80, local_extra_km_rate: 18, driver_bata: 400 },
+    tariffRule: { method: 'day_rent', toll_mode: 'per_km', toll_value: 2, parking_mode: 'per_stop', parking_value: 50 },
+    adminAdjustments: { driver_bata: 600, toll: 350, parking: 100, discount: 90 },
+  });
+  assert.equal(overridden.driver_bata_source, 'ADMIN_OVERRIDE');
+  assert.equal(overridden.toll_source, 'ADMIN_OVERRIDE');
+  assert.equal(overridden.toll_is_estimate, false);
+  assert.equal(overridden.parking_is_estimate, false);
+  // 3040 + 600 + 350 + 100 - 90 = 4000
+  assert.equal(overridden.final_amount_paise, 400000);
+});

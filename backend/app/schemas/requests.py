@@ -308,6 +308,8 @@ class ExportQuotationRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     title: str = Field(default="Tour Quotation", max_length=200)
+    quotation_number: str = Field(default="", max_length=60)
+    customer_safe: bool = True
     vehicle_name: str = Field(default="Tourist Vehicle", max_length=120)
     vehicle_type: str = Field(default="", max_length=80)
     seating_capacity: int | None = Field(default=None, ge=1, le=100)
@@ -319,7 +321,7 @@ class ExportQuotationRequest(BaseModel):
     company: CompanyInfo = Field(default_factory=CompanyInfo)
     details: dict = Field(default_factory=dict)
 
-    @field_validator("title", "vehicle_name", "vehicle_type")
+    @field_validator("title", "quotation_number", "vehicle_name", "vehicle_type")
     @classmethod
     def sanitize_fields(cls, v: str) -> str:
         return _sanitize_text(v, 200)

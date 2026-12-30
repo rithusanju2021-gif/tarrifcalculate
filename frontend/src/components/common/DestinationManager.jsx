@@ -6,7 +6,15 @@ import {
 } from '../../store/useDestinationStore';
 import ConfirmModal from './ConfirmModal';
 
-const STATE_OPTIONS = ['Tamil Nadu', 'Kerala', 'Andhra Pradesh (Interstate)', 'Custom'];
+const STATE_OPTIONS = [
+  'Tamil Nadu',
+  'Kerala',
+  'Karnataka',
+  'Andhra Pradesh',
+  'Telangana',
+  'Puducherry',
+  'Custom',
+];
 
 export default function DestinationManager() {
   const customDestinations = useDestinationStore((s) => s.customDestinations);

@@ -30,6 +30,7 @@ def test_whatsapp_oneday_two_methods_and_complete_breakdown():
     text = format_whatsapp_quotation({
         "title": "Madurai Two-Day Day-Rent",
         "vehicle_name": "Innova Crysta",
+        "customer_safe": False,
         "is_multiday": False,
         "total_km": calc["total_coverage_km"],
         "total_cost": calc["final_amount"],
@@ -63,6 +64,7 @@ def test_whatsapp_day_rent_included_km_and_custom_expenses():
     text = format_whatsapp_quotation({
         "title": "Two-Day Per-Trip Included KM",
         "vehicle_name": "Custom SUV",
+        "customer_safe": False,
         "is_multiday": False,
         "total_km": calc["total_coverage_km"],
         "total_cost": calc["final_amount"],
@@ -94,6 +96,7 @@ def test_whatsapp_and_pdf_local_sightseeing_without_capacity():
         "vehicle_name": "Toyota Innova Crysta",
         "seating_capacity": 7,
         "tour_type": "local_sightseeing",
+        "customer_safe": False,
         "is_multiday": False,
         "total_km": 80,
         "total_cost": calc["final_amount"],
@@ -123,6 +126,7 @@ def test_whatsapp_multiday_includes_day_wise_and_combined_expenses():
     text = format_whatsapp_quotation({
         "title": "Mixed 2-Day Tour",
         "vehicle_name": "Maruti Ertiga",
+        "customer_safe": False,
         "is_multiday": True,
         "total_km": tour["total_coverage_km"],
         "total_cost": tour["final_amount"],
@@ -279,6 +283,7 @@ def test_pdf_embeds_official_logo_on_oneday_and_multiday():
     md_pdf = generate_quotation_pdf({
         "title": "Logo Multi-Day 10-Day Mixed Check",
         "vehicle_name": "Force Urbania",
+        "customer_safe": False,
         "is_multiday": True,
         "total_km": 2500.0,
         "total_cost": 60750.0,
@@ -302,3 +307,89 @@ def test_pdf_embeds_official_logo_on_oneday_and_multiday():
     assert b"/Image" in md_pdf
     # Confirm multi-page PDF generated (>= 2 pages)
     assert md_pdf.count(b"/Type /Page") >= 3  # includes /Type /Pages + >=2 /Type /Page
+
+
+def _extract_pdf_text(pdf_bytes: bytes) -> str:
+    """Decompress ReportLab content streams (FlateDecode / ASCII85Decode) for strict assertion checks."""
+    import base64
+    import re
+    import zlib
+    chunks: list[str] = []
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\n?endstream", pdf_bytes, re.DOTALL):
+        raw = match.group(1).strip()
+        dec: bytes | None = None
+        if raw.endswith(b"~>"):
+            try:
+                dec = zlib.decompress(base64.a85decode(raw, adobe=True))
+            except Exception:
+                dec = None
+        if dec is None:
+            try:
+                dec = zlib.decompress(raw)
+            except zlib.error:
+                dec = raw
+        chunks.append(dec.decode("latin-1", errors="ignore"))
+    joined = "\n".join(chunks)
+    return joined.replace(r"\(", "(").replace(r"\)", ")")
+
+
+def test_customer_safe_pdf_and_whatsapp_strict_separation():
+    from app.services.quotation_service import generate_quotation_pdf
+
+    # Omit `customer_safe` to prove strict Customer PDF is the DEFAULT!
+    payload = {
+        "title": "South India Family Tour",
+        "quotation_number": "RTT-20261230-7788",
+        "vehicle_name": "Toyota Innova Crysta",
+        "seating_capacity": 7,
+        "tour_type": "multi_day",
+        "is_multiday": True,
+        "total_km": 745.5,
+        "total_cost": 15350.0,
+        "customer": {"name": "Priya", "phone": "9876543210", "pickup_date": "2027-01-10", "return_date": "2027-01-12"},
+        "details": {
+            "starting_location": "Madurai",
+            "duration_label": "3 Days",
+            "itinerary_names_only": [
+                {"day_number": 1, "title": "Day 1", "places": ["Madurai", "Rameswaram"], "overnight_halt": "Rameswaram"},
+                {"day_number": 2, "title": "Day 2", "places": ["Rameswaram", "Kanyakumari"], "overnight_halt": "Kanyakumari"},
+                {"day_number": 3, "title": "Day 3", "places": ["Kanyakumari", "Madurai"], "overnight_halt": ""},
+            ],
+            # Inject tempting internal fields that MUST NEVER appear in the Customer PDF!
+            "days": [
+                {"day_number": 1, "total_distance_km": 172.46, "final_amount": 4800.0, "tariff_method": "day_rent"},
+                {"day_number": 2, "total_distance_km": 312.04, "final_amount": 5950.0, "tariff_method": "km_wise"},
+            ],
+            "customer_charges": {
+                "total_rental": 12500.0,
+                "toll": 900.0,
+                "toll_is_estimate": True,
+                "parking": 450.0,
+                "parking_is_estimate": True,
+                "driver_bata": 1500.0,
+                "other": 0.0,
+                "discount": 0.0,
+                "final_amount": 15350.0,
+            },
+        },
+    }
+
+    wa = format_whatsapp_quotation(payload)
+    assert "RTT-20261230-7788" in wa
+    assert "745.50 km" in wa
+    assert "Total Rental: ₹12,500.00" in wa
+    assert "Toll Charges (Est.): ₹900.00" in wa
+    assert "Parking Charges (Est.): ₹450.00" in wa
+    assert "Driver Batta: ₹1,500.00" in wa
+    assert "FINAL TRIP AMOUNT: ₹15,350.00" in wa
+    for forbidden in ("172.46", "312.04", "4,800", "5,950", "Included KM", "Extra KM", "Fuel Charges", "Seater", "Seats"):
+        assert forbidden not in wa, f"Forbidden string leaked in Customer WhatsApp: {forbidden}"
+
+    pdf_bytes = generate_quotation_pdf(payload)
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert b"/Image" in pdf_bytes
+    text = _extract_pdf_text(pdf_bytes)
+    for required in ("RTT-20261230-7788", "745.50 km", "Total Rental", "12,500.00", "Toll Charges \\(Estimated\\)", "900.00", "Parking Charges \\(Estimated\\)", "450.00", "Driver Batta", "1,500.00", "15,350.00", "Madurai", "Rameswaram", "Kanyakumari"):
+        assert required.replace("\\(", "(").replace("\\)", ")") in text, f"Missing required text in Customer PDF: {required}"
+    for forbidden in ("172.46", "312.04", "4,800.00", "5,950.00", "Included KM", "Extra KM", "Fuel Charges", "KM-Based", "Day-Rent", "Seater", "Seats", "x Rs."):
+        assert forbidden not in text, f"Forbidden internal text leaked in Customer PDF: {forbidden}"

@@ -6,14 +6,17 @@ import { useBackendHealth } from './hooks/useBackendHealth';
 import { safeGetItem, safeSetItem, subscribeStorageError } from './services/storageService';
 
 // Route-level lazy loading keeps initial dashboard bundle lean on Vercel
-const LocalSightseeingPage = lazy(() => import('./pages/LocalSightseeingPage'));
-const OneDayTripPage = lazy(() => import('./pages/OneDayTripPage'));
-const MultiDayTourPage = lazy(() => import('./pages/MultiDayTourPage'));
+const UnifiedCalculatorPage = lazy(() => import('./pages/UnifiedCalculatorPage'));
 const VehiclesPage = lazy(() => import('./pages/VehiclesPage'));
 const TariffSettingsPage = lazy(() => import('./pages/TariffSettingsPage'));
 const SessionHistoryPage = lazy(() => import('./pages/SessionHistoryPage'));
 
 const TAB_STORAGE_KEY = 'rtt_active_tab_v2';
+const LEGACY_TAB_TO_MODE = {
+  sightseeing: 'local',
+  oneday: 'one_day',
+  multiday: 'multi_day',
+};
 
 function PageLoadingFallback() {
   return (
@@ -29,13 +32,36 @@ function PageLoadingFallback() {
 }
 
 export default function App() {
-  const [activeTab, setActiveTabState] = useState(() => safeGetItem('session', TAB_STORAGE_KEY) || 'dashboard');
+  const [activeTab, setActiveTabState] = useState(() => {
+    const saved = safeGetItem('session', TAB_STORAGE_KEY) || 'dashboard';
+    return LEGACY_TAB_TO_MODE[saved] ? 'calculator' : saved;
+  });
+  const [calcMode, setCalcMode] = useState(() => {
+    const saved = safeGetItem('session', TAB_STORAGE_KEY);
+    return LEGACY_TAB_TO_MODE[saved] || 'one_day';
+  });
+  const [calcNavNonce, setCalcNavNonce] = useState(0);
   const [storageWarning, setStorageWarning] = useState('');
   const { backendStatus, refreshHealth } = useBackendHealth();
 
   const setActiveTab = (tab) => {
+    if (LEGACY_TAB_TO_MODE[tab]) {
+      setCalcMode(LEGACY_TAB_TO_MODE[tab]);
+      setCalcNavNonce((n) => n + 1);
+      setActiveTabState('calculator');
+      safeSetItem('session', TAB_STORAGE_KEY, 'calculator');
+      return;
+    }
     setActiveTabState(tab);
     safeSetItem('session', TAB_STORAGE_KEY, tab);
+  };
+
+  const openCalculator = (mode = 'one_day') => {
+    const normalized = ['local', 'one_day', 'multi_day'].includes(mode) ? mode : 'one_day';
+    setCalcMode(normalized);
+    setCalcNavNonce((n) => n + 1);
+    setActiveTabState('calculator');
+    safeSetItem('session', TAB_STORAGE_KEY, 'calculator');
   };
 
   useEffect(() => {
@@ -54,25 +80,21 @@ export default function App() {
         <ErrorBoundary key="dashboard">
           <DashboardPage
             setActiveTab={setActiveTab}
+            openCalculator={openCalculator}
             backendStatus={backendStatus}
             onRefreshHealth={refreshHealth}
           />
         </ErrorBoundary>
       )}
       <Suspense fallback={<PageLoadingFallback />}>
-        {activeTab === 'sightseeing' && (
-          <ErrorBoundary key="sightseeing">
-            <LocalSightseeingPage />
-          </ErrorBoundary>
-        )}
-        {activeTab === 'oneday' && (
-          <ErrorBoundary key="oneday">
-            <OneDayTripPage />
-          </ErrorBoundary>
-        )}
-        {activeTab === 'multiday' && (
-          <ErrorBoundary key="multiday">
-            <MultiDayTourPage />
+        {activeTab === 'calculator' && (
+          <ErrorBoundary key={`calculator-${calcNavNonce}`}>
+            <UnifiedCalculatorPage
+              key={`calc-${calcMode}-${calcNavNonce}`}
+              initialMode={calcMode}
+              onOpenSettings={() => setActiveTab('tariffs')}
+              onOpenVehicles={() => setActiveTab('vehicles')}
+            />
           </ErrorBoundary>
         )}
         {activeTab === 'vehicles' && (
@@ -87,7 +109,7 @@ export default function App() {
         )}
         {activeTab === 'history' && (
           <ErrorBoundary key="history">
-            <SessionHistoryPage setActiveTab={setActiveTab} />
+            <SessionHistoryPage setActiveTab={setActiveTab} openCalculator={openCalculator} />
           </ErrorBoundary>
         )}
       </Suspense>

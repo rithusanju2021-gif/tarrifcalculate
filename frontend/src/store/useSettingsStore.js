@@ -3,6 +3,50 @@ import { safeGetItem, safeSetItem, safeRemoveItem } from '../services/storageSer
 
 const STORAGE_KEY = 'rtt_company_settings_v2';
 
+/**
+ * Central automatic charge & tariff rules.
+ * `null` explicitly means "NOT CONFIGURED" (surfaces a configuration warning in the UI
+ * instead of silently assuming ₹0). Setting `0` explicitly marks it configured as ₹0.
+ *
+ * NOTE: There is NO live third-party toll/parking API in this project; toll & parking
+ * allowances are clearly identified as configurable estimates.
+ */
+export const DEFAULT_TARIFF_RULES = {
+  local: {
+    method: 'day_rent',           // 'day_rent' (rent + incl KM + extra KM) | 'km_wise' | 'day_rent_fuel'
+    included_km: null,
+    driver_bata_per_day: null,
+    toll_mode: 'per_trip',        // 'per_trip' | 'per_day' | 'per_km'
+    toll_value: null,
+    parking_mode: 'per_trip',     // 'per_trip' | 'per_day' | 'per_stop'
+    parking_value: null,
+    extra_charge_label: 'Other Configured Charges',
+    extra_charge_value: null,
+  },
+  one_day: {
+    method: 'day_rent',
+    included_km: null,
+    driver_bata_per_day: null,
+    toll_mode: 'per_trip',
+    toll_value: null,
+    parking_mode: 'per_trip',
+    parking_value: null,
+    extra_charge_label: 'Other Configured Charges',
+    extra_charge_value: null,
+  },
+  multi_day: {
+    method: 'day_rent',
+    included_km: null,
+    driver_bata_per_day: null,
+    toll_mode: 'per_day',
+    toll_value: null,
+    parking_mode: 'per_day',
+    parking_value: null,
+    extra_charge_label: 'Other Configured Charges',
+    extra_charge_value: null,
+  },
+};
+
 export const DEFAULT_COMPANY_SETTINGS = {
   company: {
     name: 'Rithish Tours & Travels',
@@ -21,7 +65,19 @@ export const DEFAULT_COMPANY_SETTINGS = {
     default_min_km_per_day: 250,
     default_min_billing_days: 1,
   },
+  tariffRules: DEFAULT_TARIFF_RULES,
 };
+
+function mergeRules(saved) {
+  const out = {};
+  for (const mode of ['local', 'one_day', 'multi_day']) {
+    out[mode] = {
+      ...DEFAULT_TARIFF_RULES[mode],
+      ...(saved?.[mode] || {}),
+    };
+  }
+  return out;
+}
 
 function loadSettings() {
   try {
@@ -31,6 +87,7 @@ function loadSettings() {
       return {
         company: { ...DEFAULT_COMPANY_SETTINGS.company, ...(parsed.company || {}) },
         defaults: { ...DEFAULT_COMPANY_SETTINGS.defaults, ...(parsed.defaults || {}) },
+        tariffRules: mergeRules(parsed.tariffRules),
       };
     }
   } catch {
@@ -39,29 +96,61 @@ function loadSettings() {
   return DEFAULT_COMPANY_SETTINGS;
 }
 
+function persist(state) {
+  safeSetItem(
+    'local',
+    STORAGE_KEY,
+    JSON.stringify({
+      company: state.company,
+      defaults: state.defaults,
+      tariffRules: state.tariffRules,
+    })
+  );
+}
+
 export const useSettingsStore = create((set, get) => {
   const initial = loadSettings();
   return {
     company: initial.company,
     defaults: initial.defaults,
+    tariffRules: initial.tariffRules,
 
     updateCompany: (updates) => {
       const next = { ...get().company, ...updates };
+      const state = { ...get(), company: next };
       set({ company: next });
-      safeSetItem('local', STORAGE_KEY, JSON.stringify({ company: next, defaults: get().defaults }));
+      persist(state);
     },
 
     updateDefaults: (updates) => {
       const next = { ...get().defaults, ...updates };
+      const state = { ...get(), defaults: next };
       set({ defaults: next });
-      safeSetItem('local', STORAGE_KEY, JSON.stringify({ company: get().company, defaults: next }));
+      persist(state);
+    },
+
+    updateTariffRule: (tripMode, updates) => {
+      if (!['local', 'one_day', 'multi_day'].includes(tripMode)) return;
+      const curr = get().tariffRules;
+      const nextRules = {
+        ...curr,
+        [tripMode]: {
+          ...curr[tripMode],
+          ...updates,
+        },
+      };
+      const state = { ...get(), tariffRules: nextRules };
+      set({ tariffRules: nextRules });
+      persist(state);
     },
 
     replaceSettings: (data) => {
       const nextCompany = { ...DEFAULT_COMPANY_SETTINGS.company, ...(data?.company || {}) };
       const nextDefaults = { ...DEFAULT_COMPANY_SETTINGS.defaults, ...(data?.defaults || {}) };
-      set({ company: nextCompany, defaults: nextDefaults });
-      safeSetItem('local', STORAGE_KEY, JSON.stringify({ company: nextCompany, defaults: nextDefaults }));
+      const nextRules = mergeRules(data?.tariffRules || get().tariffRules);
+      const state = { company: nextCompany, defaults: nextDefaults, tariffRules: nextRules };
+      set(state);
+      persist(state);
     },
 
     resetSettings: () => {

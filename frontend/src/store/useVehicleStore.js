@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import { safeGetItem, safeSetItem } from '../services/storageService';
+import { SUPPORTED_METHODS } from './pricingEngine';
 
 const STORAGE_KEY = 'rtt_vehicles_v4';
 
 /**
- * Exact predefined vehicle names list — NO seating capacity, NO rates,
- * NO included KM, NO driver batta, and NO fuel rates preloaded.
+ * Exact predefined vehicle names list — NO seating capacity displayed,
+ * and NO invented rates preloaded. Admins may configure vehicle-specific tariffs
+ * in the Vehicles page or explicitly load existing backend catalog defaults.
  */
 export const PREDEFINED_VEHICLE_NAMES = [
   'Swift Dzire',
@@ -21,12 +23,35 @@ export const PREDEFINED_VEHICLE_NAMES = [
   'Other / Custom Vehicle',
 ];
 
+export const EMPTY_VEHICLE_TARIFF = {
+  local_rent: null,
+  local_included_km: null,
+  local_extra_km_rate: null,
+  day_rent: null,
+  included_km: null,
+  extra_km_rate: null,
+  km_rate: null,
+  min_km_per_day: null,
+  fuel_cost_per_km: null,
+  driver_bata: null,
+  min_billing_days: 1,
+  one_day_tariff_method: 'day_rent',
+  multi_day_tariff_method: 'day_rent',
+  notes: '',
+};
+
 function stripCapacityLabel(raw) {
   return String(raw || '')
     .replace(/\s*\(\s*\d+\s*-?\s*seat(?:er|s)?\s*\)\s*/gi, ' ')
     .replace(/\s+\d+\s*-?\s*seat(?:er|s)?\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function nullableNonNeg(val) {
+  if (val === undefined || val === null || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 function makeVehicleId(prefix = 'veh') {
@@ -36,6 +61,30 @@ function makeVehicleId(prefix = 'veh') {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function normalizeTariff(raw = {}) {
+  const t = raw || {};
+  return {
+    local_rent: nullableNonNeg(t.local_rent),
+    local_included_km: nullableNonNeg(t.local_included_km),
+    local_extra_km_rate: nullableNonNeg(t.local_extra_km_rate),
+    day_rent: nullableNonNeg(t.day_rent),
+    included_km: nullableNonNeg(t.included_km),
+    extra_km_rate: nullableNonNeg(t.extra_km_rate),
+    km_rate: nullableNonNeg(t.km_rate),
+    min_km_per_day: nullableNonNeg(t.min_km_per_day),
+    fuel_cost_per_km: nullableNonNeg(t.fuel_cost_per_km),
+    driver_bata: nullableNonNeg(t.driver_bata),
+    min_billing_days: Math.max(1, parseInt(t.min_billing_days, 10) || 1),
+    one_day_tariff_method: SUPPORTED_METHODS.includes(t.one_day_tariff_method)
+      ? t.one_day_tariff_method
+      : 'day_rent',
+    multi_day_tariff_method: SUPPORTED_METHODS.includes(t.multi_day_tariff_method)
+      ? t.multi_day_tariff_method
+      : 'day_rent',
+    notes: String(t.notes || '').trim(),
+  };
+}
+
 function normalizeVehicle(v, idx = 0) {
   const cleanName = stripCapacityLabel(v?.name) || 'Custom Vehicle';
   return {
@@ -43,6 +92,7 @@ function normalizeVehicle(v, idx = 0) {
     name: cleanName,
     is_active: v?.is_active !== false,
     is_predefined: Boolean(v?.is_predefined),
+    tariff: normalizeTariff(v?.tariff || {}),
   };
 }
 
@@ -52,6 +102,7 @@ export function buildPredefinedVehicles() {
     name,
     is_active: true,
     is_predefined: true,
+    tariff: { ...EMPTY_VEHICLE_TARIFF },
   }));
 }
 
@@ -89,14 +140,22 @@ export const useVehicleStore = create((set, get) => {
       return vehicles.find((v) => String(v.id) === String(selectedVehicleId) && v.is_active) || null;
     },
 
+    findVehicleByName: (name) => {
+      const needle = String(name || '').trim().toLowerCase();
+      if (!needle) return null;
+      return get().vehicles.find((v) => v.name.trim().toLowerCase() === needle) || null;
+    },
+
     addVehicle: (data) => {
-      const name = stripCapacityLabel(typeof data === 'string' ? data : data?.name);
+      const obj = typeof data === 'string' ? { name: data } : data || {};
+      const name = stripCapacityLabel(obj.name);
       if (!name) return null;
       const newVehicle = {
         id: makeVehicleId(),
         name,
         is_active: true,
         is_predefined: false,
+        tariff: normalizeTariff(obj.tariff || {}),
       };
       const next = [...get().vehicles, newVehicle];
       saveVehicles(next);
@@ -105,11 +164,13 @@ export const useVehicleStore = create((set, get) => {
     },
 
     updateVehicle: (id, updated) => {
-      const name = stripCapacityLabel(typeof updated === 'string' ? updated : updated?.name);
-      if (!name) return;
-      const next = get().vehicles.map((v) =>
-        String(v.id) === String(id) ? { ...v, name } : v
-      );
+      const obj = typeof updated === 'string' ? { name: updated } : updated || {};
+      const next = get().vehicles.map((v) => {
+        if (String(v.id) !== String(id)) return v;
+        const name = obj.name !== undefined ? stripCapacityLabel(obj.name) || v.name : v.name;
+        const tariff = obj.tariff ? normalizeTariff({ ...v.tariff, ...obj.tariff }) : v.tariff;
+        return { ...v, name, tariff };
+      });
       saveVehicles(next);
       set({ vehicles: next });
     },
@@ -135,6 +196,51 @@ export const useVehicleStore = create((set, get) => {
         vehicles: next,
         selectedVehicleId: String(currSelected) === String(id) ? '' : currSelected,
       });
+    },
+
+    // Explicitly apply backend /api/vehicles/defaults catalog rates (never runs silently!)
+    mergeBackendCatalogDefaults: (catalogList = []) => {
+      if (!Array.isArray(catalogList) || !catalogList.length) return 0;
+      let matched = 0;
+      const curr = [...get().vehicles];
+      for (const item of catalogList) {
+        const cleanName = stripCapacityLabel(item?.name);
+        if (!cleanName) continue;
+        const idx = curr.findIndex((v) => v.name.toLowerCase() === cleanName.toLowerCase());
+        const t = item?.tariff || {};
+        const importedTariff = normalizeTariff({
+          local_rent: t.day_rent ?? null,
+          local_included_km: t.included_km ?? null,
+          local_extra_km_rate: t.extra_km_rate ?? null,
+          day_rent: t.day_rent ?? null,
+          included_km: t.included_km ?? null,
+          extra_km_rate: t.extra_km_rate ?? null,
+          km_rate: t.km_rate ?? null,
+          min_km_per_day: t.min_km_per_day ?? null,
+          fuel_cost_per_km: t.fuel_cost_per_km ?? null,
+          driver_bata: t.driver_bata ?? null,
+          min_billing_days: t.min_billing_days ?? 1,
+          one_day_tariff_method: t.one_day_tariff_method || 'day_rent',
+          multi_day_tariff_method: t.multi_day_tariff_method || 'per_km',
+          notes: t.notes || '',
+        });
+        if (idx !== -1) {
+          curr[idx] = { ...curr[idx], tariff: importedTariff };
+          matched += 1;
+        } else {
+          curr.push({
+            id: makeVehicleId('cat'),
+            name: cleanName,
+            is_active: true,
+            is_predefined: false,
+            tariff: importedTariff,
+          });
+          matched += 1;
+        }
+      }
+      saveVehicles(curr);
+      set({ vehicles: curr });
+      return matched;
     },
 
     replaceVehicles: (list) => {

@@ -17,11 +17,15 @@ import { useLocalSightseeingStore } from '../store/useLocalSightseeingStore';
 import { useOneDayStore } from '../store/useOneDayStore';
 import { useMultiDayStore } from '../store/useMultiDayStore';
 import { useDestinationStore } from '../store/useDestinationStore';
+import { useSettingsStore } from '../store/useSettingsStore';
 import { useSessionHistoryStore } from '../store/useSessionHistoryStore';
+import { computeUnifiedQuotation } from '../store/pricingEngine';
 import { formatINR, formatKm } from '../services/exportService';
 
-export default function DashboardOverview({ setActiveTab, backendStatus, onRefreshHealth }) {
+export default function DashboardOverview({ setActiveTab, openCalculator, backendStatus, onRefreshHealth }) {
   const vehicles = useVehicleStore((s) => s.vehicles);
+  const findVehicleByName = useVehicleStore((s) => s.findVehicleByName);
+  const tariffRules = useSettingsStore((s) => s.tariffRules);
   const sightseeing = useLocalSightseeingStore();
   const oneDay = useOneDayStore();
   const multiDay = useMultiDayStore();
@@ -29,22 +33,65 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
   const allDestCount = useDestinationStore((s) => s.getAllDestinations)().length;
   const history = useSessionHistoryStore((s) => s.entries);
 
+  const goCalc = (mode) => (openCalculator ? openCalculator(mode) : setActiveTab('calculator'));
   const activeVehicles = vehicles.filter((v) => v.is_active);
-  const lsCalc = sightseeing.getCalculation().result;
-  const oneDayCalc = oneDay.getCalculation(null, oneDay.vehicleName || 'Vehicle').result;
-  const multiDayCalc = multiDay.getTourTotals(null, multiDay.vehicleName || 'Vehicle');
+  const configuredVehicles = activeVehicles.filter((v) => {
+    const t = v.tariff || {};
+    return t.day_rent !== null || t.local_rent !== null || t.km_rate !== null || t.extra_km_rate !== null;
+  }).length;
+
+  const localKm = sightseeing.manualTotalKmOverride != null && sightseeing.manualTotalKmOverride !== ''
+    ? Number(sightseeing.manualTotalKmOverride)
+    : (Number(sightseeing.totalKm) || 0) + (Number(sightseeing.localSightseeingKm) || 0);
+  const oneDayKm = oneDay.manualTotalKmOverride != null && oneDay.manualTotalKmOverride !== ''
+    ? Number(oneDay.manualTotalKmOverride)
+    : (Number(oneDay.totalKm) || 0) + (Number(oneDay.localSightseeingKm) || 0);
+  const multiDayKm = multiDay.packageTotalKmOverride != null && multiDay.packageTotalKmOverride !== ''
+    ? Number(multiDay.packageTotalKmOverride)
+    : multiDay.days.reduce((sum, d) => {
+        const hasOv = d.manualTotalKmOverride !== null && d.manualTotalKmOverride !== undefined && d.manualTotalKmOverride !== '';
+        return sum + (hasOv ? Number(d.manualTotalKmOverride) : (Number(d.actual_km) || 0) + (Number(d.local_sightseeing_km) || 0));
+      }, 0);
+
+  const lsCalc = computeUnifiedQuotation({
+    tripMode: 'local',
+    totalKm: localKm,
+    tripDays: 1,
+    stopsCount: (sightseeing.stops || []).length,
+    vehicleName: sightseeing.vehicleName || 'Vehicle',
+    vehicleTariff: findVehicleByName(sightseeing.vehicleName)?.tariff || null,
+    tariffRule: tariffRules?.local || null,
+  });
+  const oneDayCalc = computeUnifiedQuotation({
+    tripMode: 'one_day',
+    totalKm: oneDayKm,
+    tripDays: 1,
+    stopsCount: (oneDay.stops || []).length,
+    vehicleName: oneDay.vehicleName || 'Vehicle',
+    vehicleTariff: findVehicleByName(oneDay.vehicleName)?.tariff || null,
+    tariffRule: tariffRules?.one_day || null,
+  });
+  const multiDayCalc = computeUnifiedQuotation({
+    tripMode: 'multi_day',
+    totalKm: multiDayKm,
+    tripDays: Math.max(1, multiDay.days.length),
+    stopsCount: multiDay.days.reduce((s, d) => s + (d.stops || []).length, 0),
+    vehicleName: multiDay.vehicleName || 'Vehicle',
+    vehicleTariff: findVehicleByName(multiDay.vehicleName)?.tariff || null,
+    tariffRule: tariffRules?.multi_day || null,
+  });
   const recentQuotes = history.slice(0, 4);
 
   const handleOpenRecent = (entry) => {
     if (entry.type === 'local_sightseeing') {
       sightseeing.loadFromHistory(entry.snapshot);
-      setActiveTab('sightseeing');
+      goCalc('local');
     } else if (entry.type === 'oneday') {
       oneDay.loadFromHistory(entry.snapshot);
-      setActiveTab('oneday');
+      goCalc('one_day');
     } else {
       multiDay.loadFromHistory(entry.snapshot);
-      setActiveTab('multiday');
+      goCalc('multi_day');
     }
   };
 
@@ -68,20 +115,20 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
             Rithish Tours &amp; Travels — Tariff Workspace
           </h1>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', maxWidth: '640px' }}>
-            Predefined Tamil Nadu &amp; Kerala destination names + vehicle names only. Enter rates manually for every Local Sightseeing, One-Day Trip, or Multi-Day Tour quotation.
+            Unified calculator for Local Trip, One-Day Trip &amp; Multi-Day Tour Packages across all 6 South Indian states with configurable automatic rates, batta, toll &amp; parking allowances.
           </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          <button type="button" className="btn-secondary" onClick={() => setActiveTab('sightseeing')}>
+          <button type="button" className="btn-secondary" onClick={() => goCalc('local')}>
             <Compass size={15} />
-            <span>Local Sightseeing</span>
+            <span>Local Trip</span>
           </button>
-          <button type="button" className="btn-primary" onClick={() => setActiveTab('oneday')}>
+          <button type="button" className="btn-primary" onClick={() => goCalc('one_day')}>
             <Navigation size={15} />
             <span>One-Day Trip</span>
           </button>
-          <button type="button" className="btn-secondary" onClick={() => setActiveTab('multiday')}>
+          <button type="button" className="btn-secondary" onClick={() => goCalc('multi_day')}>
             <CalendarDays size={15} />
             <span>Multi-Day Tour</span>
           </button>
@@ -92,14 +139,14 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
       <div className="grid-kpi" style={{ marginBottom: '16px' }}>
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <span className="label-text" style={{ marginBottom: 0 }}>Local Sightseeing</span>
+            <span className="label-text" style={{ marginBottom: 0 }}>Local Trip Draft</span>
             <Compass size={16} color="var(--accent-cyan)" />
           </div>
           <div className="tabular" style={{ fontSize: '1.42rem', fontWeight: 800, color: 'var(--text-heading)' }}>
             ₹{formatINR(lsCalc.final_amount)}
           </div>
-          <button type="button" onClick={() => setActiveTab('sightseeing')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-cyan)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            <span className="tabular">{formatKm(lsCalc.total_distance_km)} km</span> <ArrowRight size={12} />
+          <button type="button" onClick={() => goCalc('local')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-cyan)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className="tabular">{formatKm(lsCalc.total_km)} km</span> <ArrowRight size={12} />
           </button>
         </div>
 
@@ -111,8 +158,8 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
           <div className="tabular" style={{ fontSize: '1.42rem', fontWeight: 800, color: 'var(--text-heading)' }}>
             ₹{formatINR(oneDayCalc.final_amount)}
           </div>
-          <button type="button" onClick={() => setActiveTab('oneday')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-emerald)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            <span className="tabular">{formatKm(oneDayCalc.total_distance_km)} km</span> <ArrowRight size={12} />
+          <button type="button" onClick={() => goCalc('one_day')} style={{ marginTop: '4px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-emerald)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className="tabular">{formatKm(oneDayCalc.total_km)} km</span> <ArrowRight size={12} />
           </button>
         </div>
 
@@ -124,9 +171,9 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
           <div className="tabular" style={{ fontSize: '1.42rem', fontWeight: 800, color: 'var(--text-heading)' }}>
             ₹{formatINR(multiDayCalc.final_amount)}
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-            {multiDay.days.length} day(s) • <span className="tabular">{formatKm(multiDayCalc.total_distance_km)} km</span>
-          </div>
+          <button type="button" onClick={() => goCalc('multi_day')} style={{ fontSize: '0.76rem', color: 'var(--accent-purple)', fontWeight: 600, marginTop: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            {multiDay.days.length} day(s) • <span className="tabular">{formatKm(multiDayCalc.total_km)} km</span> <ArrowRight size={12} />
+          </button>
         </div>
 
         <div className="card">
@@ -165,7 +212,7 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
               ))}
             </div>
             <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '9px' }}>
-              No seating capacity or predefined tariff rates are stored. Enter rates manually in each calculator.
+              {configuredVehicles} of {activeVehicles.length} vehicle(s) have saved tariff rates. No seating capacity is displayed.
             </p>
           </div>
 
@@ -229,7 +276,7 @@ export default function DashboardOverview({ setActiveTab, backendStatus, onRefre
                 <strong className="tabular">{customDestCount}</strong>
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-                Tamil Nadu, Kerala &amp; Tirupati (interstate) — names only, zero fixed distances or tariffs.
+                Tamil Nadu, Kerala, Karnataka, Andhra Pradesh, Telangana &amp; Puducherry — names only, zero fixed distances or tariffs.
               </div>
             </div>
           </div>

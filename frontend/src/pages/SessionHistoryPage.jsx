@@ -21,7 +21,7 @@ import {
   openWhatsAppShare,
 } from '../services/exportService';
 
-export default function SessionHistoryView({ setActiveTab }) {
+export default function SessionHistoryView({ setActiveTab, openCalculator }) {
   const { entries, removeEntry, clearHistory } = useSessionHistoryStore();
   const loadSightseeing = useLocalSightseeingStore((s) => s.loadFromHistory);
   const clearSightseeing = useLocalSightseeingStore((s) => s.clearSession);
@@ -36,15 +36,16 @@ export default function SessionHistoryView({ setActiveTab }) {
   const [pendingDelete, setPendingDelete] = useState(null);
 
   const handleOpen = (entry) => {
+    const goCalc = (mode) => (openCalculator ? openCalculator(mode) : setActiveTab('calculator'));
     if (entry.type === 'local_sightseeing') {
       loadSightseeing(entry.snapshot);
-      setActiveTab('sightseeing');
+      goCalc('local');
     } else if (entry.type === 'oneday') {
       loadOneDay(entry.snapshot);
-      setActiveTab('oneday');
+      goCalc('one_day');
     } else {
       loadMultiDay(entry.snapshot);
-      setActiveTab('multiday');
+      goCalc('multi_day');
     }
   };
 

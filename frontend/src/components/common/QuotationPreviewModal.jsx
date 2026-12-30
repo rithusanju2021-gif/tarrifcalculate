@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { X, Printer, FileDown, Copy, MessageCircle, Check } from 'lucide-react';
-import { formatINR, formatKm } from '../../services/exportService';
+import { extractCustomerViewData, formatINR, formatKm } from '../../services/exportService';
 import { getMethodShortLabel } from '../../store/pricingEngine';
 
 function extractRoute(stops = [], includeReturn = false) {
@@ -38,8 +38,14 @@ export default function QuotationPreviewModal({
   const calc = details.calculation || {};
   const charges = calc.additional_charges || {};
   const isMulti = Boolean(payload.is_multiday);
+  const isCustomerSafe = payload.customer_safe !== false;
+  const cview = isCustomerSafe ? extractCustomerViewData(payload) : null;
   const tRaw = String(payload.tour_type || details.tour_type || '').toLowerCase();
-  const tripTypeLabel = tRaw === 'local_sightseeing' ? 'Local Sightseeing' : (isMulti || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
+  const tripTypeLabel = tRaw === 'local_sightseeing' || tRaw === 'local'
+    ? (isCustomerSafe ? 'Local Trip' : 'Local Sightseeing')
+    : (isMulti || tRaw === 'multi_day')
+      ? 'Multi-Day Tour Package'
+      : 'One-Day Trip';
   const days = details.days || [];
   const summary = details.summary || {};
   const pkgCharges = summary.package_additional_charges || {};
@@ -48,7 +54,9 @@ export default function QuotationPreviewModal({
     <div className="modal-backdrop no-print" role="dialog" aria-modal="true" aria-label="Quotation Preview" onClick={onClose}>
       <div className="modal-panel" style={{ maxWidth: '790px' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h2 style={{ fontSize: '1.08rem', fontWeight: 800 }}>Quotation Preview</h2>
+          <h2 style={{ fontSize: '1.08rem', fontWeight: 800 }}>
+            {isCustomerSafe ? 'Customer Quotation Preview' : 'Quotation Preview (Admin)'}
+          </h2>
           <button type="button" className="btn-icon" onClick={onClose} aria-label="Close preview">
             <X size={16} />
           </button>
@@ -66,13 +74,64 @@ export default function QuotationPreviewModal({
               {String(company.name || 'Rithish Tours & Travels').toUpperCase()}
             </div>
             <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#b45309' }}>
-              {company.tagline || 'Official Vehicle Distance & Tour Tariff Quotation'}
+              {company.tagline || 'South India Tour Packages & Tourist Vehicle Rentals'}
             </div>
             <div style={{ fontSize: '0.73rem', color: '#64748b', marginTop: '2px', overflowWrap: 'anywhere' }}>
               {[company.address, company.phone && `Phone: ${company.phone}`, company.email, company.website].filter(Boolean).join(' | ')}
             </div>
           </div>
 
+          {isCustomerSafe && cview ? (
+            <>
+              <div className="grid-form-2" style={{ background: '#f8fafc', padding: '9px', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '10px', gap: '5px', fontSize: '0.79rem' }}>
+                <div><strong>Quotation #:</strong> {cview.quotation_number || '—'}</div>
+                <div><strong>Trip Type:</strong> {tripTypeLabel}</div>
+                <div><strong>Quotation:</strong> {payload.title}</div>
+                <div><strong>Duration:</strong> {cview.duration_label}</div>
+                <div><strong>Vehicle:</strong> {payload.vehicle_name}</div>
+                <div><strong>Passengers:</strong> {customer.passengers || '—'}</div>
+                <div><strong>Customer:</strong> {customer.name || '—'} {customer.phone ? `(${customer.phone})` : ''}</div>
+                <div><strong>Travel Dates:</strong> {customer.pickup_date || '—'}{customer.return_date ? ` to ${customer.return_date}` : ''}</div>
+                <div><strong>Starting Location:</strong> {cview.starting_location || '—'}</div>
+                <div><strong>Total KM Coverage:</strong> <span className="tabular" style={{ fontWeight: 700 }}>{formatKm(cview.total_km)} km</span></div>
+              </div>
+
+              {cview.itinerary_names_only.length > 0 ? (
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', padding: '9px 10px', marginBottom: '10px', fontSize: '0.78rem', color: '#334155', background: '#ffffff' }}>
+                  <div style={{ fontWeight: 700, color: '#0f2942', marginBottom: '5px' }}>Destination Summary</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {cview.itinerary_names_only.map((d) => (
+                      <div key={`cpv-d-${d.day_number}`}>
+                        <strong>Day {d.day_number}:</strong>{' '}
+                        {d.places.length ? d.places.join(' → ') : d.title}
+                        {d.overnight_halt ? ` (Night Halt: ${d.overnight_halt})` : ''}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : cview.destination_summary.length > 0 ? (
+                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '8px 10px', marginBottom: '10px', fontSize: '0.78rem', color: '#334155' }}>
+                  <strong>Destination Summary:</strong> {cview.destination_summary.join(', ')}
+                </div>
+              ) : null}
+
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '10px', marginBottom: '10px', fontSize: '0.8rem', color: '#334155', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <div style={{ fontWeight: 700, color: '#0f2942', marginBottom: '2px' }}>Price Summary</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Total Kilometre Coverage</span><strong className="tabular">{formatKm(cview.total_km)} km</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Total Rental</span><strong className="tabular">₹{formatINR(cview.total_rental)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Toll Charges{cview.toll_is_estimate ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.toll)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Parking Charges{cview.parking_is_estimate ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.parking)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Driver Batta</span><strong className="tabular">₹{formatINR(cview.driver_bata)}</strong></div>
+                {cview.other > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>{cview.other_label}</span><strong className="tabular">₹{formatINR(cview.other)}</strong></div>
+                )}
+                {cview.discount > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#047857' }}><span>Discount</span><strong className="tabular">−₹{formatINR(cview.discount)}</strong></div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
           <div className="grid-form-2" style={{ background: '#f8fafc', padding: '9px', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '10px', gap: '5px', fontSize: '0.79rem' }}>
             <div><strong>Trip Type:</strong> {tripTypeLabel}</div>
             <div><strong>Quotation:</strong> {payload.title}</div>
@@ -235,13 +294,21 @@ export default function QuotationPreviewModal({
               </div>
             </>
           )}
+            </>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px 10px', background: '#0f2942', color: '#ffffff', padding: '10px 14px', borderRadius: '6px', marginBottom: '8px' }}>
             <span style={{ fontWeight: 700, fontSize: '0.84rem' }}>GRAND TOTAL QUOTATION</span>
             <span className="tabular" style={{ fontWeight: 800, fontSize: '1.12rem', color: '#fde68a' }}>
-              ₹{formatINR(payload.total_cost)}
+              ₹{formatINR(isCustomerSafe && cview ? cview.final_amount : payload.total_cost)}
             </span>
           </div>
+
+          {customer.notes && (
+            <div style={{ fontSize: '0.75rem', color: '#334155', marginBottom: '6px', overflowWrap: 'anywhere' }}>
+              <strong>Trip Notes:</strong> {customer.notes}
+            </div>
+          )}
 
           <div style={{ fontSize: '0.72rem', color: '#64748b', overflowWrap: 'anywhere' }}>
             <strong>Terms:</strong> {company.terms}

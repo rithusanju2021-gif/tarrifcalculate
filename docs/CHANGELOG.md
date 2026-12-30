@@ -1,5 +1,25 @@
 # Changelog — RTTTarrif
 
+## Unified Single-Page Calculator, Central Auto Charges & Strict Customer PDF — 2026-12-30 (Package `APP_VERSION` kept at `3.2.0`)
+
+### Added
+- **Unified Single-Page Tariff Calculator** (`UnifiedCalculator.jsx` & `UnifiedCalculatorPage.jsx`): Segmented mode tabs for **Local Trip**, **One-Day Trip**, and **Multi-Day Tour** on one page without reloading, reusing `useLocalSightseeingStore`, `useOneDayStore`, and `useMultiDayStore` (`activeDayId` + `Set Days`).
+- **6-State South India Destination Catalog (`124` unique names):** Expanded `useDestinationStore.js` (`TN: 54`, `KL: 33`, `KA: 14`, `AP: 12`, `TS: 7`, `PY: 4`) and `DestinationManager.jsx` state options (names + coordinates only, zero predefined distances or tariffs).
+- **Central Automatic Charges & Shared Engine:** Added `DEFAULT_TARIFF_RULES` / `tariffRules` (`local`, `one_day`, `multi_day`) in `useSettingsStore.js`, optional `tariff` profiles in `useVehicleStore.js` (with explicit **`Load Backend Catalog Rates`** button), `generateQuotationNumber()` (`RTT-YYYYMMDD-XXXX`), and `computeUnifiedQuotation()` in `pricingEngine.js` (exact `BigInt` integer paise, `null` unconfigured warnings, explicit `0` = ₹0, configurable estimated toll/parking allowances, collapsible Admin Adjustments that replace rather than double-charge).
+- **Strict Customer PDF, Preview, Print & WhatsApp Separation (`customer_safe: true` by default):** Added `quotation_number` and `customer_safe: bool = True` to `ExportQuotationRequest`, `_build_customer_pdf_story()` / `_extract_customer_view_data()` in `quotation_service.py`, mirrored `extractCustomerViewData()` in `exportService.js` (WhatsApp + lazy `jsPDF` fallback), updated `QuotationPreviewModal.jsx`, and added `.print-only` customer-only A4 sheet inside `UnifiedCalculator.jsx`. Zero leg KM, zero daily KM/costs, zero internal formulas, zero seating capacity.
+
+### Changed & Fixed
+- **Clean 5-item Navigation:** Wired `UnifiedCalculatorPage` into `App.jsx` (with legacy `'sightseeing'`/`'oneday'`/`'multiday'` deep-link mapping), `Sidebar.jsx`, `MobileNav.jsx`, `DashboardPage.jsx` (live KPI totals via `computeUnifiedQuotation`), and `SessionHistoryPage.jsx`. Kept legacy standalone page files on disk.
+- Fixed ternary operator bug in `UnifiedCalculator.jsx` route sequence preview for Multi-Day mode, forwarded `min_km_per_day` and `local_sightseeing_km` cleanly, stabilized `EMPTY_ADJ` reference (`0` `oxlint` warnings), and made 3-tab mobile layout symmetrical at `<=425px` (`.calc-tab-label`, `.calc-tab-sub`).
+- Added `.js` extensions to imports in `useDestinationStore.js` for native Node ESM test compatibility.
+
+### Verified
+- `.\scripts\verify-all.ps1`: **38 backend pytest passed**, **33 frontend Node tests passed**, **`102 === 102` catalog parity**, **`DIST_CHECK_OK`**.
+- Post-polish checks: **`oxlint` `0 warnings, 0 errors`** (`55` files), **`vite build` passed** (`1.30s`), **`verify_v7_e2e.mjs` `ALL_V7_E2E_PASSED`** (including real stop selection `Madurai`, custom stop `Alagar Kovil`, reload persistence, Admin Adjustments, Delete Day 1, `320/375/768/1366` zero overflow, zero console/page errors).
+- Visually inspected **3 ReportLab Customer PDFs**: `v7_customer_local.pdf` (`1` page, `Rs. 3,640.00`), `v7_customer_oneday.pdf` (`1` page, `Rs. 5,600.00`), `v7_customer_multiday.pdf` (`1` page, `Rs. 26,750.00`).
+
+---
+
 ## Predefined TN/KL Destinations, Separate Local Sightseeing & Manual-Rate Vehicle Names — 2026-12-26 (Package `APP_VERSION` kept at `3.2.0`)
 
 ### Added

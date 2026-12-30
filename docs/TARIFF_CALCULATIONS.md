@@ -118,6 +118,22 @@ Retained inside `SUPPORTED_METHODS` for existing API clients and regression test
 - `per_km` — Minimum KM per day × Per-KM rate
 - `per_km_flat` — Actual KM × Per-KM rate
 - `fixed_daily` — Chargeable days × Daily rent
+
+---
+
+## 7. Unified Single-Page Quotation Engine (`computeUnifiedQuotation`)
+
+Added in `frontend/src/store/pricingEngine.js` as the single shared calculation source for **Dashboard KPIs**, **UnifiedCalculator** (`local`, `one_day`, `multi_day`), **Customer Preview**, **Print Sheet**, **WhatsApp**, and **Customer PDF** payloads:
+
+- **Quotation ID:** `generateQuotationNumber()` → `RTT-YYYYMMDD-XXXX`.
+- **No Silent Zeroing:** Unconfigured fields are stored as `null` (never `0`). When required rates, batta, toll, or parking allowances are `null`, explicit entries are emitted in `warnings[]`. Setting `0` explicitly marks the rule configured as `₹0` with zero warnings.
+- **Automatic Resolution Precedence:**
+  1. Rental rates: `adminAdjustments` → `vehicle.tariff` (mode-specific `local_*` first for `local`) → `tariffRules[mode]`.
+  2. Driver Batta: `adminAdjustments.driver_bata` (`ADMIN_OVERRIDE`) → `vehicle.tariff.driver_bata × chargeableDays` (`VEHICLE_AUTO`) → `tariffRules[mode].driver_bata_per_day × chargeableDays` (`CENTRAL_AUTO`) → `UNCONFIGURED` warning.
+  3. Toll Estimate (NO live toll API): `adminAdjustments.toll` (`ADMIN_OVERRIDE`, `toll_is_estimate = false`) → `tariffRules[mode].toll_value` scaled by `per_trip` | `per_day` | `per_km` (`ESTIMATE_AUTO`, `toll_is_estimate = true`) → `UNCONFIGURED` warning.
+  4. Parking Estimate (NO live parking API): `adminAdjustments.parking` (`ADMIN_OVERRIDE`, `parking_is_estimate = false`) → `tariffRules[mode].parking_value` scaled by `per_trip` | `per_day` | `per_stop` (`ESTIMATE_AUTO`, `parking_is_estimate = true`) → `UNCONFIGURED` warning.
+- **Admin Adjustments Replace (Never Double-Charge):** Setting an override in the collapsible panel replaces that component's automatic rule for the active quotation only.
+- **Exact Paise Arithmetic:** All rental subtotals delegate to `calculateTripTariff()` (`BigInt` integer paise). `total_rental = base_rental + extra_km_charge + fuel_charge`; `final_amount = max(0, total_rental + driver_bata + toll + parking + other - discount)`.
 - `hybrid` — Day rent + included/extra KM + batta + charges
 - `custom` — Declarative base fee + rent + KM + extra KM (no `eval`)
 - `legacy_fuel` — RTT Method 1 (rent + fuel) / Method 2 (entire KM × rate)

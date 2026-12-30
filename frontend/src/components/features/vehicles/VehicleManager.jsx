@@ -10,13 +10,28 @@ import {
   RotateCcw,
   Check,
   X,
+  Download,
+  Loader2,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { useVehicleStore } from '../../../store/useVehicleStore';
+import apiClient from '../../../services/apiClient';
+import { useVehicleStore, EMPTY_VEHICLE_TARIFF } from '../../../store/useVehicleStore';
 import ConfirmModal from '../../common/ConfirmModal';
 
+function toNullableNum(raw) {
+  if (raw === '' || raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function fmtOpt(val) {
+  return val === null || val === undefined || val === '' ? 'Not set' : `₹${Number(val).toLocaleString('en-IN')}`;
+}
+
 /**
- * Vehicle Names Manager — stores VEHICLE NAMES ONLY.
- * Zero seating capacity, zero rates, zero included KM, zero driver batta, zero fuel rates.
+ * Vehicle Names & Optional Vehicle-Specific Tariff Profiles.
+ * NO seating capacity displayed. Zero invented rates — leave blank to stay unconfigured
+ * (triggers a clear warning in calculator) or click "Load Backend Defaults" explicitly.
  */
 export default function VehicleManager() {
   const {
@@ -25,6 +40,7 @@ export default function VehicleManager() {
     updateVehicle,
     toggleVehicleActive,
     deleteVehicle,
+    mergeBackendCatalogDefaults,
     resetPredefinedVehicles,
   } = useVehicleStore();
 
@@ -32,6 +48,8 @@ export default function VehicleManager() {
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
+  const [editTariff, setEditTariff] = useState({ ...EMPTY_VEHICLE_TARIFF });
+  const [isLoadingDefaults, setIsLoadingDefaults] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [pendingDelete, setPendingDelete] = useState(null);
@@ -39,7 +57,7 @@ export default function VehicleManager() {
 
   const flash = (msg) => {
     setNotice(msg);
-    setTimeout(() => setNotice(''), 3000);
+    setTimeout(() => setNotice(''), 3500);
   };
 
   const filteredVehicles = useMemo(() => {
@@ -62,7 +80,14 @@ export default function VehicleManager() {
     setError('');
     addVehicle({ name: clean });
     setNewName('');
-    flash(`Added "${clean}".`);
+    flash(`Added "${clean}". Click edit to configure its tariff profile.`);
+  };
+
+  const startEdit = (v) => {
+    setEditingId(v.id);
+    setEditName(v.name);
+    setEditTariff({ ...EMPTY_VEHICLE_TARIFF, ...(v.tariff || {}) });
+    setError('');
   };
 
   const handleSaveEdit = (id) => {
@@ -72,33 +97,74 @@ export default function VehicleManager() {
       return;
     }
     setError('');
-    updateVehicle(id, { name: clean });
+    updateVehicle(id, {
+      name: clean,
+      tariff: {
+        ...editTariff,
+        local_rent: toNullableNum(editTariff.local_rent),
+        local_included_km: toNullableNum(editTariff.local_included_km),
+        local_extra_km_rate: toNullableNum(editTariff.local_extra_km_rate),
+        day_rent: toNullableNum(editTariff.day_rent),
+        included_km: toNullableNum(editTariff.included_km),
+        extra_km_rate: toNullableNum(editTariff.extra_km_rate),
+        km_rate: toNullableNum(editTariff.km_rate),
+        min_km_per_day: toNullableNum(editTariff.min_km_per_day),
+        fuel_cost_per_km: toNullableNum(editTariff.fuel_cost_per_km),
+        driver_bata: toNullableNum(editTariff.driver_bata),
+        min_billing_days: Math.max(1, parseInt(editTariff.min_billing_days, 10) || 1),
+      },
+    });
     setEditingId(null);
     setEditName('');
-    flash('Vehicle name updated.');
+    flash(`Saved "${clean}" tariff configuration.`);
+  };
+
+  const handleLoadBackendDefaults = async () => {
+    setIsLoadingDefaults(true);
+    setError('');
+    try {
+      const res = await apiClient.get('/vehicles/defaults', { timeout: 8000 });
+      const list = Array.isArray(res.data?.vehicles) ? res.data.vehicles : Array.isArray(res.data) ? res.data : [];
+      if (list.length === 0) {
+        setError('Backend returned no default vehicles.');
+      } else {
+        const count = mergeBackendCatalogDefaults(list);
+        flash(`Loaded existing backend catalog tariff rates for ${count} vehicle(s).`);
+      }
+    } catch {
+      setError('Backend is offline/unreachable — could not load /api/vehicles/defaults. You can enter rates manually below.');
+    } finally {
+      setIsLoadingDefaults(false);
+    }
   };
 
   return (
-    <div className="page-wrapper" style={{ maxWidth: '920px' }}>
+    <div className="page-wrapper" style={{ maxWidth: '1040px' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
         <div>
-          <span className="badge badge-live" style={{ marginBottom: '4px' }}>Vehicle List</span>
-          <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Predefined &amp; Custom Vehicle Names</h1>
+          <span className="badge badge-live" style={{ marginBottom: '4px' }}>Vehicles &amp; Tariff Profiles</span>
+          <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Vehicle List &amp; Vehicle-Specific Rates</h1>
           <p style={{ fontSize: '0.83rem', color: 'var(--text-muted)' }}>
-            Names only — seating capacity and fixed tariff rates are intentionally excluded. Enter applicable rates manually for every calculation.
+            Configure vehicle-specific rates once for automatic Local, One-Day &amp; Multi-Day pricing. Unconfigured rates trigger a warning instead of silently using ₹0.
           </p>
         </div>
-        <button type="button" className="btn-secondary" onClick={() => setConfirmReset(true)}>
-          <RotateCcw size={14} /> Restore Default Names
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          <button type="button" className="btn-secondary" onClick={handleLoadBackendDefaults} disabled={isLoadingDefaults}>
+            {isLoadingDefaults ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+            Load Backend Catalog Rates
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => setConfirmReset(true)}>
+            <RotateCcw size={14} /> Reset Names
+          </button>
+        </div>
       </div>
 
       {notice && <div className="alert-bar alert-success" role="status"><Check size={15} /> <span>{notice}</span></div>}
       {error && <div className="alert-bar alert-error" role="alert"><X size={15} /> <span>{error}</span></div>}
 
-      {/* Add Vehicle Form */}
+      {/* Add Vehicle */}
       <form onSubmit={handleAdd} className="card" style={{ marginBottom: '14px' }}>
-        <label className="label-text" htmlFor="new-veh-name">Add New Vehicle Name</label>
+        <label className="label-text" htmlFor="new-veh-name">Add New Vehicle</label>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           <input
             id="new-veh-name"
@@ -122,93 +188,143 @@ export default function VehicleManager() {
           type="text"
           className="input-field"
           style={{ paddingLeft: '34px' }}
-          placeholder="Search vehicle names..."
+          placeholder="Search vehicles..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
       </div>
 
-      {/* Vehicle Name Cards */}
+      {/* Vehicle Cards */}
       {filteredVehicles.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: '32px 18px', color: 'var(--text-muted)' }}>
           <Car size={28} color="var(--accent-gold)" style={{ margin: '0 auto 8px' }} />
-          No matching vehicle names found.
+          No matching vehicles found.
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {filteredVehicles.map((v) => {
             const isEditing = editingId === v.id;
+            const t = v.tariff || {};
+            const hasAnyRate = [t.day_rent, t.local_rent, t.km_rate, t.driver_bata].some((x) => x !== null && x !== undefined);
             return (
               <div
                 key={v.id}
                 className="card"
-                style={{
-                  padding: '12px 14px',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  opacity: v.is_active ? 1 : 0.6,
-                }}
+                style={{ padding: '14px', opacity: v.is_active ? 1 : 0.6 }}
               >
-                {isEditing ? (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', flex: '1 1 220px', alignItems: 'center' }}>
-                    <input
-                      type="text"
-                      className="input-field"
-                      style={{ flex: '1 1 160px', minHeight: '36px' }}
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      autoFocus
-                    />
-                    <button type="button" className="btn-primary" style={{ minHeight: '36px', fontSize: '0.78rem' }} onClick={() => handleSaveEdit(v.id)}>
-                      <Check size={13} /> Save
-                    </button>
-                    <button type="button" className="btn-secondary" style={{ minHeight: '36px', fontSize: '0.78rem' }} onClick={() => { setEditingId(null); setEditName(''); }}>
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 180px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 200px' }}>
                     <Car size={16} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
-                    <span style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-heading)', wordBreak: 'break-word' }}>
-                      {v.name}
-                    </span>
-                    {!v.is_active && <span className="badge badge-manual">Hidden</span>}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-heading)' }}>{v.name}</span>
+                        {!v.is_active && <span className="badge badge-manual">Hidden</span>}
+                        <span className={`badge ${hasAnyRate ? 'badge-live' : 'badge-gold'}`} style={{ fontSize: '0.62rem' }}>
+                          {hasAnyRate ? 'Configured' : 'Rates Not Set'}
+                        </span>
+                      </div>
+                      {!isEditing && (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '3px', display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
+                          <span>Rent: <strong>{fmtOpt(t.day_rent)}</strong></span>
+                          <span>Incl. KM: <strong>{t.included_km != null ? `${t.included_km} km` : 'Not set'}</strong></span>
+                          <span>Extra/KM: <strong>{fmtOpt(t.extra_km_rate)}</strong></span>
+                          <span>Per-KM: <strong>{fmtOpt(t.km_rate)}</strong></span>
+                          <span>Bata/Day: <strong>{fmtOpt(t.driver_bata)}</strong></span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
 
-                {!isEditing && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      title={v.is_active ? 'Hide from dropdowns' : 'Show in dropdowns'}
-                      aria-label={v.is_active ? `Hide ${v.name}` : `Show ${v.name}`}
-                      onClick={() => toggleVehicleActive(v.id)}
-                    >
-                      {v.is_active ? <ToggleRight size={18} color="var(--accent-emerald)" /> : <ToggleLeft size={18} />}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      title="Edit name"
-                      aria-label={`Edit ${v.name}`}
-                      onClick={() => { setEditingId(v.id); setEditName(v.name); }}
-                    >
-                      <Edit2 size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      style={{ color: 'var(--accent-rose)' }}
-                      title="Delete vehicle"
-                      aria-label={`Delete ${v.name}`}
-                      onClick={() => setPendingDelete(v)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                  {!isEditing && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                      <button type="button" className="btn-icon" title={v.is_active ? 'Hide' : 'Show'} aria-label={v.is_active ? `Hide ${v.name}` : `Show ${v.name}`} onClick={() => toggleVehicleActive(v.id)}>
+                        {v.is_active ? <ToggleRight size={18} color="var(--accent-emerald)" /> : <ToggleLeft size={18} />}
+                      </button>
+                      <button type="button" className="btn-secondary" style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.75rem' }} aria-label={`Edit ${v.name}`} onClick={() => startEdit(v)}>
+                        <Edit2 size={13} /> Edit Rates
+                      </button>
+                      <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} title="Delete vehicle" aria-label={`Delete ${v.name}`} onClick={() => setPendingDelete(v)}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {isEditing && (
+                  <div className="card-inset" style={{ marginTop: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px', fontWeight: 700, fontSize: '0.84rem', color: 'var(--text-heading)' }}>
+                      <SlidersHorizontal size={14} color="var(--accent-gold)" /> Configure &ldquo;{v.name}&rdquo; (blank = unconfigured warning)
+                    </div>
+                    <div className="grid-form-auto" style={{ marginBottom: '10px' }}>
+                      <div>
+                        <label className="label-text">Vehicle Name</label>
+                        <input type="text" className="input-field" value={editName} onChange={(e) => setEditName(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="label-text">Local Rent (₹)</label>
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Uses Day Rent if blank" value={editTariff.local_rent ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_rent: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Local Incl. KM</label>
+                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Not set" value={editTariff.local_included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_included_km: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Local Extra/KM (₹)</label>
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Uses Extra/KM if blank" value={editTariff.local_extra_km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_extra_km_rate: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Day Rent (₹)</label>
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Not set" value={editTariff.day_rent ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, day_rent: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Included KM / Day</label>
+                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Not set" value={editTariff.included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, included_km: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Extra KM Rate (₹)</label>
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Not set" value={editTariff.extra_km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, extra_km_rate: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Per-KM Rate (₹)</label>
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Not set" value={editTariff.km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, km_rate: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Fuel Rate/KM (₹)</label>
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Not set" value={editTariff.fuel_cost_per_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, fuel_cost_per_km: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Driver Batta / Day (₹)</label>
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Not set" value={editTariff.driver_bata ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, driver_bata: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Min Billing Days</label>
+                        <input type="number" min="1" step="1" className="input-field tabular" value={editTariff.min_billing_days ?? 1} onChange={(e) => setEditTariff((p) => ({ ...p, min_billing_days: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">One-Day Method</label>
+                        <select className="input-field" value={editTariff.one_day_tariff_method || 'day_rent'} onChange={(e) => setEditTariff((p) => ({ ...p, one_day_tariff_method: e.target.value }))}>
+                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
+                          <option value="km_wise">Per-KM Basis</option>
+                          <option value="day_rent_fuel">Day Rent + Fuel/KM</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label-text">Multi-Day Method</label>
+                        <select className="input-field" value={editTariff.multi_day_tariff_method || 'day_rent'} onChange={(e) => setEditTariff((p) => ({ ...p, multi_day_tariff_method: e.target.value }))}>
+                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
+                          <option value="km_wise">Per-KM Basis</option>
+                          <option value="day_rent_fuel">Day Rent + Fuel/KM</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      <button type="button" className="btn-primary" style={{ minHeight: '36px', fontSize: '0.8rem' }} onClick={() => handleSaveEdit(v.id)}>
+                        <Check size={14} /> Save Vehicle
+                      </button>
+                      <button type="button" className="btn-secondary" style={{ minHeight: '36px', fontSize: '0.8rem' }} onClick={() => setEditingId(null)}>
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -219,7 +335,7 @@ export default function VehicleManager() {
 
       <ConfirmModal
         open={Boolean(pendingDelete)}
-        title="Delete Vehicle Name"
+        title="Delete Vehicle"
         message={`Remove "${pendingDelete?.name}" from your vehicle list?`}
         confirmLabel="Delete"
         onCancel={() => setPendingDelete(null)}
@@ -229,8 +345,8 @@ export default function VehicleManager() {
       <ConfirmModal
         open={confirmReset}
         title="Restore Predefined Vehicle Names"
-        message="Reset the list back to the 11 standard vehicle names (Swift Dzire through Other / Custom Vehicle)?"
-        confirmLabel="Restore Defaults"
+        message="Reset the list back to the 11 standard vehicle names? Saved vehicle-specific tariff rates will be cleared back to unconfigured."
+        confirmLabel="Restore Names"
         onCancel={() => setConfirmReset(false)}
         onConfirm={() => { resetPredefinedVehicles(); setConfirmReset(false); flash('Restored predefined vehicle names.'); }}
       />
