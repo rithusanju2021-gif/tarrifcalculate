@@ -91,14 +91,13 @@ cd frontend; npm install; Copy-Item .env.example .env.local
 ```
 
 Latest verified results:
-- **Backend `pytest` (`verify-all.ps1`):** `38 passed, 2 warnings` (`22.40s`; pre-existing FastAPI/Starlette deprecation warnings)
-- **Frontend `npm test` (`verify-all.ps1`):** `33 passed, 0 failed` (`1342.68ms`)
-- **Frontend `oxlint` (final):** `0 warnings, 0 errors` (`55` files, `517ms`)
-- **Frontend `vite build` (final):** Passed (`1.30s`; `UnifiedCalculatorPage` `78.91 kB`, `jsPDF` lazy `398.76 kB`; 1 pre-existing `[INEFFECTIVE_DYNAMIC_IMPORT]` note on `apiClient.js`)
-- **Catalog parity (`verify-all.ps1`):** `102 === 102` Python ↔ JS entries (`124` combined 6-state UI destinations)
-- **Dist check (`verify-all.ps1`):** `DIST_CHECK_OK`
-- **Live Chrome E2E (`verify_v7_e2e.mjs`):** `ALL_V7_E2E_PASSED` (5-item nav, unconfigured warnings before setup, UI vehicle config + reload persistence, Local `₹3,640.00` with `Madurai` + custom `Alagar Kovil`, Admin Adjustments `₹3,790.00` without double-charging, One-Day `₹5,600.00`, Multi-Day `Set Days 3` + Delete Day 1 + `Bengaluru`/`Hyderabad`/`Puducherry` `₹8,700.00`, strict Customer Preview & `.print-only` sheet checks, zero horizontal overflow at `320px`, `375px`, `768px`, `1366px`, zero console/page errors).
-- **3 Visually Inspected Customer PDFs:** `v7_customer_local.pdf` (`1` page, `Rs. 3,640.00`), `v7_customer_oneday.pdf` (`1` page, `Rs. 5,600.00`), `v7_customer_multiday.pdf` (`1` page, `Rs. 26,750.00`).
+- **Backend `pytest` (`verify-all.ps1`):** `39 passed, 2 warnings` (incl. TEST 1–5 `day_rent` / `km_wise` & Customer PDF stream separation)
+- **Frontend `npm test` (`verify-all.ps1`):** `33 passed, 0 failed` (`281.46ms`)
+- **Frontend `oxlint` (`verify-all.ps1`):** `0 warnings, 0 errors` (`56` files, `187ms`)
+- **Frontend `vite build` (`verify-all.ps1`):** Passed (`914ms`; `UnifiedCalculatorPage` `90.05 kB`, `jsPDF` lazy `398.76 kB`)
+- **Catalog parity & Dist check:** `CATALOG_PARITY_OK: 102` (`124` combined 6-state UI destinations), `DIST_CHECK_OK`
+- **Live Chrome + FastAPI E2E (`verify_v8_e2e.mjs`):** `ALL_V8_E2E_PASSED` (`API ONLINE 15MS` + `BACKEND VERIFIED`, TEST 1 `₹5,400.00`, pooled TEST 2+4 `₹7,650.00`, TEST 3 `₹15,000.00`, date validation, Swift Dzire reload persistence, strict Customer Preview, zero overflow at `320/375/768/1366`).
+- **Visually Inspected Customer PDF:** `v8_customer_7650.pdf` (`1` page, `Rs. 7,650.00`, Start `Madurai`, Final `Kanyakumari`, Total KM `900.00 km`, zero leg/daily KM or formulas).
 
 ---
 

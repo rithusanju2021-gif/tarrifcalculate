@@ -296,4 +296,69 @@ test('computeUnifiedQuotation handles Local, One-Day, Multi-Day, estimates, over
   assert.equal(overridden.parking_is_estimate, false);
   // 3040 + 600 + 350 + 100 - 90 = 4000
   assert.equal(overridden.final_amount_paise, 400000);
+
+  // 6. Advanced Upgrade TEST 1: Day-rent within included KM (3d, 700 km -> ₹0 extra KM!)
+  const t1 = computeUnifiedQuotation({
+    tripMode: 'multi_day',
+    totalKm: 700,
+    tripDays: 3,
+    vehicleName: 'Swift Dzire',
+    tariffRule: { method: 'day_rent', day_rent: 1600, included_km: 250, extra_km_rate: 11, driver_bata_per_day: 200, toll_value: 0, parking_value: 0 },
+  });
+  assert.equal(t1.base_rental_paise, 480000);
+  assert.equal(t1.included_km, 750);
+  assert.equal(t1.extra_km, 0);
+  assert.equal(t1.extra_km_charge_paise, 0);
+  assert.equal(t1.driver_bata_paise, 60000);
+  assert.equal(t1.final_amount_paise, 540000);
+
+  // 7. Advanced Upgrade TEST 2: Pooled Multi-Day Day-Rent exceeding included KM
+  // (3d, 900 km total = Day1 400 + Day2 200 + Day3 300 -> 150 extra, NOT 200!)
+  const t2 = computeUnifiedQuotation({
+    tripMode: 'multi_day',
+    totalKm: 900,
+    tripDays: 3,
+    vehicleName: 'Swift Dzire',
+    tariffRule: { method: 'day_rent', day_rent: 1600, included_km: 250, extra_km_rate: 11, driver_bata_per_day: 200 },
+    adminAdjustments: { toll: 500, parking: 100 },
+    dayBreakdown: [{ day_number: 1, total_km: 400 }, { day_number: 2, total_km: 200 }, { day_number: 3, total_km: 300 }],
+  });
+  assert.equal(t2.base_rental_paise, 480000);
+  assert.equal(t2.extra_km, 150);
+  assert.equal(t2.extra_km_charge_paise, 165000);
+  assert.equal(t2.driver_bata_paise, 60000);
+  assert.equal(t2.toll_paise, 50000);
+  assert.equal(t2.parking_paise, 10000);
+  assert.equal(t2.fuel_charge_paise, 0);
+  assert.equal(t2.final_amount_paise, 765000);
+
+  // 8. TEST 3: KM-based tariff (900 km * ₹16 = ₹14,400 before batta/toll/parking; zero day rent!)
+  const t3 = computeUnifiedQuotation({
+    tripMode: 'multi_day',
+    totalKm: 900,
+    tripDays: 3,
+    vehicleName: 'Toyota Innova',
+    vehicleTariff: { day_rent: 9999, km_rate: 16, driver_bata: 200, multi_day_tariff_method: 'km_wise' },
+    tariffRule: { toll_value: 0, parking_value: 0 },
+    adminAdjustments: { toll: 500, parking: 100 },
+  });
+  assert.equal(t3.base_rental_paise, 1440000);
+  assert.equal(t3.extra_km_charge_paise, 0);
+  assert.equal(t3.driver_bata_paise, 60000);
+  assert.equal(t3.final_amount_paise, 1560000);
+
+  // 9. TEST 5 & TEST 7: Custom applicable driver days & separate local tariff profile
+  const tLocal = computeUnifiedQuotation({
+    tripMode: 'local',
+    totalKm: 100,
+    tripDays: 1,
+    driverDays: 2,
+    vehicleName: 'Maruti Ertiga',
+    vehicleTariff: { local_tariff_method: 'km_wise', local_km_rate: 15, local_driver_bata: 250, driver_bata: 500, day_rent: 3000 },
+    tariffRule: { method: 'day_rent', toll_value: 0, parking_value: 0 },
+  });
+  assert.equal(tLocal.method, 'km_wise');
+  assert.equal(tLocal.base_rental_paise, 150000);
+  assert.equal(tLocal.driver_bata_paise, 50000); // 2 * 250
+  assert.equal(tLocal.final_amount_paise, 200000);
 });

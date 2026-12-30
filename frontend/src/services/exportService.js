@@ -217,6 +217,8 @@ export function extractCustomerViewData(payload = {}) {
   const quotationNumber = String(payload.quotation_number || details.quotation_number || '').trim();
 
   let startLoc = String(details.starting_location || '').trim();
+  let finalDest = String(details.final_destination || '').trim();
+  const methodLabel = String(details.method_label || '').trim();
   const dests = (details.destination_summary || []).map((d) => String(d || '').trim()).filter(Boolean);
   const itineraryNamesOnly = [];
 
@@ -256,12 +258,15 @@ export function extractCustomerViewData(payload = {}) {
 
   const daysCount = itineraryNamesOnly.length || details.summary?.chargeable_days || details.calculation?.chargeable_days || 1;
   const durationLabel = String(details.duration_label || `${daysCount} ${daysCount === 1 ? 'Day' : 'Days'}`).trim();
+  if (!finalDest && dests.length) finalDest = dests[dests.length - 1];
 
   if (details.customer_charges && typeof details.customer_charges === 'object') {
     const cc = details.customer_charges;
     return {
       quotation_number: quotationNumber,
       starting_location: startLoc,
+      final_destination: finalDest,
+      method_label: methodLabel,
       destination_summary: dests,
       itinerary_names_only: itineraryNamesOnly,
       duration_label: durationLabel,
@@ -354,6 +359,7 @@ export function buildLocalWhatsAppText(payload) {
       `*Duration:* ${cview.duration_label}`
     );
     if (cview.starting_location) lines.push(`*Starting Location:* ${cview.starting_location}`);
+    if (cview.final_destination) lines.push(`*Final Destination:* ${cview.final_destination}`);
     if (cview.destination_summary.length) lines.push(`*Destinations:* ${cview.destination_summary.join(', ')}`);
     lines.push(`*Total KM Coverage:* ${formatKm(cview.total_km)} km`);
     if (customer.name) lines.push(`*Customer:* ${customer.name}`);
@@ -640,7 +646,7 @@ export async function downloadQuotationPdf(payload) {
       const tripTypeLabel = tRaw === 'local_sightseeing' || tRaw === 'local' ? 'Local Trip' : (payload.is_multiday || tRaw === 'multi_day') ? 'Multi-Day Tour Package' : 'One-Day Trip';
 
       doc.setFillColor(248, 250, 252);
-      const ovH = customer.pickup_address ? 80 : 68;
+      const ovH = customer.pickup_address ? 92 : 80;
       doc.rect(margin, y - 9, maxW, ovH, 'F');
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.6);
@@ -661,8 +667,10 @@ export async function downloadQuotationPdf(payload) {
       doc.text(`Dates: ${customer.pickup_date || '-'}${customer.return_date ? ` to ${customer.return_date}` : ''}`, margin + maxW / 2 + 6, y + 1);
       y += 12;
       doc.text(`Start: ${cview.starting_location || '-'}`.slice(0, 46), margin + 6, y + 1);
+      doc.text(`Final: ${cview.final_destination || '-'}`.slice(0, 46), margin + maxW / 2 + 6, y + 1);
+      y += 12;
       doc.setFont('helvetica', 'bold');
-      doc.text(`Total KM Coverage: ${formatKm(cview.total_km)} km`, margin + maxW / 2 + 6, y + 1);
+      doc.text(`Total KM Coverage: ${formatKm(cview.total_km)} km`, margin + 6, y + 1);
       doc.setFont('helvetica', 'normal');
       y += 12;
       if (customer.pickup_address) {
@@ -719,8 +727,8 @@ export async function downloadQuotationPdf(payload) {
       writePairRow('Quotation Summary', 'Amount / Coverage', true, [226, 232, 240]);
       writePairRow('Total Kilometre Coverage', `${formatKm(cview.total_km)} km`, true);
       writePairRow('Total Rental', `Rs. ${formatINR(cview.total_rental)}`);
-      writePairRow(cview.toll_is_estimate ? 'Toll Charges (Estimated)' : 'Toll Charges', `Rs. ${formatINR(cview.toll)}`);
-      writePairRow(cview.parking_is_estimate ? 'Parking Charges (Estimated)' : 'Parking Charges', `Rs. ${formatINR(cview.parking)}`);
+      writePairRow(cview.toll_is_estimate && cview.toll > 0 ? 'Toll Charges (Estimated)' : 'Toll Charges', `Rs. ${formatINR(cview.toll)}`);
+      writePairRow(cview.parking_is_estimate && cview.parking > 0 ? 'Parking Charges (Estimated)' : 'Parking Charges', `Rs. ${formatINR(cview.parking)}`);
       writePairRow('Driver Batta', `Rs. ${formatINR(cview.driver_bata)}`);
       if (cview.other > 0) writePairRow(cview.other_label, `Rs. ${formatINR(cview.other)}`);
       if (cview.discount > 0) writePairRow('Discount', `-Rs. ${formatINR(cview.discount)}`);

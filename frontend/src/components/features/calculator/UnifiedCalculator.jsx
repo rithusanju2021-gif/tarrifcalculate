@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Compass,
   Navigation,
@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   AlertCircle,
   Check,
+  ShieldCheck,
   FileDown,
   Printer,
   Copy,
@@ -25,7 +26,9 @@ import {
   ArrowRight,
   BedDouble,
   RotateCcw,
+  Receipt,
 } from 'lucide-react';
+import apiClient from '../../../services/apiClient';
 import { useLocalSightseeingStore } from '../../../store/useLocalSightseeingStore';
 import { useOneDayStore } from '../../../store/useOneDayStore';
 import { useMultiDayStore } from '../../../store/useMultiDayStore';
@@ -34,7 +37,6 @@ import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useSessionHistoryStore } from '../../../store/useSessionHistoryStore';
 import {
   computeUnifiedQuotation,
-  calculateTripTariff,
   generateQuotationNumber,
 } from '../../../store/pricingEngine';
 import LocationInput from '../../common/LocationInput';
@@ -67,11 +69,37 @@ const SOURCE_LABELS = {
 };
 
 const EMPTY_ADJ = {};
+const EMPTY_ENTRIES = [];
 
 function parseNullableAdj(raw) {
   if (raw === '' || raw === null || raw === undefined) return null;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function makeLineId(prefix = 'chg') {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function computeInclusiveDateDays(startStr, endStr) {
+  if (!startStr || !endStr) return { days: null, invalid: false };
+  const s = new Date(`${startStr}T00:00:00`);
+  const e = new Date(`${endStr}T00:00:00`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return { days: null, invalid: false };
+  if (e < s) return { days: null, invalid: true };
+  return { days: Math.floor((e.getTime() - s.getTime()) / 86400000) + 1, invalid: false };
+}
+
+function sumChargeEntries(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const total = entries.reduce((acc, it) => {
+    const n = Number(it?.amount);
+    return acc + (Number.isFinite(n) && n >= 0 ? n : 0);
+  }, 0);
+  return Math.round(total * 100) / 100;
 }
 
 export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSettings, onOpenVehicles }) {
@@ -80,6 +108,13 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
   );
   const [showAdminAdj, setShowAdminAdj] = useState(false);
   const [adminAdjByMode, setAdminAdjByMode] = useState({ local: {}, one_day: {}, multi_day: {} });
+  const [manualDaysByMode, setManualDaysByMode] = useState({ local: null, one_day: null });
+  const [driverDaysByMode, setDriverDaysByMode] = useState({ local: '', one_day: '', multi_day: '' });
+  const [tollTotalByMode, setTollTotalByMode] = useState({ local: '', one_day: '', multi_day: '' });
+  const [tollEntriesByMode, setTollEntriesByMode] = useState({ local: [], one_day: [], multi_day: [] });
+  const [parkTotalByMode, setParkTotalByMode] = useState({ local: '', one_day: '', multi_day: '' });
+  const [parkEntriesByMode, setParkEntriesByMode] = useState({ local: [], one_day: [], multi_day: [] });
+  const [backendVerify, setBackendVerify] = useState({ status: 'idle', matched: false, backendTotal: null });
   const [quoteNumbers, setQuoteNumbers] = useState(() => ({
     local: generateQuotationNumber(),
     one_day: generateQuotationNumber(),
@@ -136,26 +171,79 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
     flashNotice('Admin adjustments cleared — using automatic rules.');
   };
 
+  // Date span auto-calculation & validation
+  const dateInfo = computeInclusiveDateDays(activeCustomer.pickup_date, activeCustomer.return_date);
+  const resolvedTripDays = isMulti
+    ? Math.max(1, multiDayStore.days.length)
+    : Math.max(
+        1,
+        manualDaysByMode[tripMode] != null && manualDaysByMode[tripMode] !== ''
+          ? Math.floor(Number(manualDaysByMode[tripMode]) || 1)
+          : dateInfo.days || 1
+      );
+
+  // Toll & Parking itemized lists (sum of entries replaces single total & central allowance — zero double-counting!)
+  const tollEntries = tollEntriesByMode[tripMode] || EMPTY_ENTRIES;
+  const parkEntries = parkEntriesByMode[tripMode] || EMPTY_ENTRIES;
+  const tollEntriesSum = sumChargeEntries(tollEntries);
+  const parkEntriesSum = sumChargeEntries(parkEntries);
+  const singleTollVal = parseNullableAdj(tollTotalByMode[tripMode]);
+  const singleParkVal = parseNullableAdj(parkTotalByMode[tripMode]);
+
+  const effectiveTollOverride =
+    currentAdj.toll !== undefined && currentAdj.toll !== null
+      ? currentAdj.toll
+      : tollEntriesSum !== null
+        ? tollEntriesSum
+        : singleTollVal;
+  const effectiveParkOverride =
+    currentAdj.parking !== undefined && currentAdj.parking !== null
+      ? currentAdj.parking
+      : parkEntriesSum !== null
+        ? parkEntriesSum
+        : singleParkVal;
+
+  const effectiveAdj = useMemo(() => {
+    const out = { ...currentAdj };
+    if (effectiveTollOverride !== null && effectiveTollOverride !== undefined) out.toll = effectiveTollOverride;
+    if (effectiveParkOverride !== null && effectiveParkOverride !== undefined) out.parking = effectiveParkOverride;
+    return out;
+  }, [currentAdj, effectiveTollOverride, effectiveParkOverride]);
+
+  const addChargeLine = (kind) => {
+    const setter = kind === 'toll' ? setTollEntriesByMode : setParkEntriesByMode;
+    setter((prev) => ({
+      ...prev,
+      [tripMode]: [...(prev[tripMode] || []), { id: makeLineId(kind), label: kind === 'toll' ? `Toll #${(prev[tripMode] || []).length + 1}` : `Parking #${(prev[tripMode] || []).length + 1}`, amount: '' }],
+    }));
+  };
+
+  const updateChargeLine = (kind, id, field, value) => {
+    const setter = kind === 'toll' ? setTollEntriesByMode : setParkEntriesByMode;
+    setter((prev) => ({
+      ...prev,
+      [tripMode]: (prev[tripMode] || []).map((it) => (it.id === id ? { ...it, [field]: value } : it)),
+    }));
+  };
+
+  const removeChargeLine = (kind, id) => {
+    const setter = kind === 'toll' ? setTollEntriesByMode : setParkEntriesByMode;
+    setter((prev) => ({
+      ...prev,
+      [tripMode]: (prev[tripMode] || []).filter((it) => it.id !== id),
+    }));
+  };
+
   // Resolve Multi-Day active day (strictly by stable UUID activeDayId!)
   const currentDay = isMulti
     ? multiDayStore.days.find((d) => d.id === multiDayStore.activeDayId) || multiDayStore.days[0] || null
     : null;
   const currentDayPos = currentDay ? multiDayStore.days.findIndex((d) => d.id === currentDay.id) : -1;
 
-  // Compute day-by-day distances & rental components for Multi-Day using the shared engine
+  // Informational day-by-day distances for Multi-Day (pooled total KM is passed into computeUnifiedQuotation
+  // so Day-Rent NEVER overcharges extra KM on heavy days while ignoring light days!)
   const multiDayMetrics = useMemo(() => {
     if (!isMulti) return null;
-    const vt = matchedVehicle?.tariff || {};
-    const rule = tariffRules?.multi_day || {};
-    const resolvedMethod =
-      currentAdj.method || vt.multi_day_tariff_method || rule.method || 'day_rent';
-    const dayRent = currentAdj.day_rent ?? vt.day_rent ?? 0;
-    const incKm = currentAdj.included_km ?? vt.included_km ?? rule.included_km ?? 0;
-    const extraRate = currentAdj.extra_km_rate ?? vt.extra_km_rate ?? vt.km_rate ?? 0;
-    const kmRate = currentAdj.km_rate ?? vt.km_rate ?? vt.extra_km_rate ?? 0;
-    const minKmPerDay = currentAdj.min_km_per_day ?? vt.min_km_per_day ?? incKm ?? 0;
-    const fuelRate = currentAdj.fuel_cost_per_km ?? vt.fuel_cost_per_km ?? 0;
-
     let totalKm = 0;
     let totalStops = 0;
     const breakdown = multiDayStore.days.map((d) => {
@@ -163,22 +251,6 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
       const dKm = hasOv ? Number(d.manualTotalKmOverride) : (Number(d.actual_km) || 0) + (Number(d.local_sightseeing_km) || 0);
       totalKm += dKm;
       totalStops += (d.stops || []).length;
-      const calc = calculateTripTariff({
-        actual_km: dKm,
-        trip_days: 1,
-        min_billing_days: 1,
-        tariff_method: resolvedMethod,
-        day_rent: dayRent,
-        included_km: incKm,
-        included_km_scope: 'per_day',
-        extra_km_rate: extraRate,
-        km_rate: kmRate,
-        min_km_per_day: minKmPerDay,
-        fuel_cost_per_km: fuelRate,
-        driver_bata: 0,
-        driver_bata_mode: 'total',
-        manual_driver_bata_total: 0,
-      });
       return {
         id: d.id,
         day_number: d.day_number,
@@ -186,8 +258,7 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
         overnight_halt: d.overnight_halt,
         stops: d.stops || [],
         includeReturn: Boolean(d.includeReturn),
-        total_km: dKm,
-        ...calc,
+        total_km: Math.round(dKm * 100) / 100,
       };
     });
 
@@ -204,7 +275,7 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
       stopsCount: totalStops,
       breakdown,
     };
-  }, [isMulti, matchedVehicle, tariffRules, currentAdj, multiDayStore.days, multiDayStore.packageTotalKmOverride]);
+  }, [isMulti, multiDayStore.days, multiDayStore.packageTotalKmOverride]);
 
   // Single authoritative calculation source!
   const effectiveSingleKm = (() => {
@@ -218,19 +289,120 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
       : (Number(singleStore.totalKm) || 0) + (Number(singleStore.localSightseeingKm) || 0);
   })();
 
-  const quote = computeUnifiedQuotation({
-    tripMode,
-    totalKm: effectiveSingleKm,
-    tripDays: isMulti ? Math.max(1, multiDayStore.days.length) : 1,
-    stopsCount: isMulti ? multiDayMetrics?.stopsCount ?? 0 : (singleStore.stops || []).length,
-    vehicleName: activeVehicleName || 'Vehicle',
-    vehicleTariff: matchedVehicle?.tariff || null,
-    tariffRule: currentRule,
-    adminAdjustments: currentAdj,
-    rentalDays: isMulti ? Math.max(1, multiDayStore.days.length) : 1,
-    dayBreakdown: isMulti ? multiDayMetrics?.breakdown : null,
-    quotationNumber: quoteNumbers[tripMode],
-  });
+  const quote = useMemo(
+    () =>
+      computeUnifiedQuotation({
+        tripMode,
+        totalKm: effectiveSingleKm,
+        tripDays: resolvedTripDays,
+        driverDays: driverDaysByMode[tripMode] === '' ? null : driverDaysByMode[tripMode],
+        stopsCount: isMulti ? multiDayMetrics?.stopsCount ?? 0 : (singleStore.stops || []).length,
+        vehicleName: activeVehicleName || 'Vehicle',
+        vehicleTariff: matchedVehicle?.tariff || null,
+        tariffRule: currentRule,
+        adminAdjustments: effectiveAdj,
+        rentalDays: resolvedTripDays,
+        dayBreakdown: isMulti ? multiDayMetrics?.breakdown : null,
+        quotationNumber: quoteNumbers[tripMode],
+      }),
+    [
+      tripMode,
+      effectiveSingleKm,
+      resolvedTripDays,
+      driverDaysByMode,
+      isMulti,
+      multiDayMetrics,
+      singleStore.stops,
+      activeVehicleName,
+      matchedVehicle,
+      currentRule,
+      effectiveAdj,
+      quoteNumbers,
+    ]
+  );
+
+  // Debounced backend verification using existing POST /api/calculator/oneday (zero duplicate engine!)
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.post(
+          '/calculator/oneday',
+          {
+            actual_km: quote.total_km,
+            trip_days: quote.chargeable_days,
+            min_billing_days: 1,
+            tariff_method: quote.method,
+            day_rent: quote.day_rent_per_day,
+            included_km: quote.included_km_per_day,
+            included_km_scope: 'per_day',
+            extra_km_rate: quote.extra_km_rate,
+            km_rate: quote.km_rate,
+            fuel_cost_per_km: 0,
+            driver_bata: quote.driver_bata_source === 'ADMIN_OVERRIDE' ? 0 : quote.driver_bata_per_day,
+            bata_days: quote.driver_days,
+            driver_bata_mode: quote.driver_bata_source === 'ADMIN_OVERRIDE' ? 'total' : 'daily',
+            manual_driver_bata_total: quote.driver_bata_source === 'ADMIN_OVERRIDE' ? quote.driver_bata : 0,
+            discount: quote.discount,
+            additional_charges: {
+              toll: quote.toll,
+              parking: quote.parking,
+              other: quote.other,
+              other_label: quote.other_label,
+            },
+            vehicle_name: activeVehicleName || 'Vehicle',
+          },
+          { timeout: 3500 }
+        );
+        if (!active) return;
+        const bPaise = res.data?.final_amount_paise;
+        setBackendVerify({
+          status: 'verified',
+          matched: bPaise === quote.final_amount_paise,
+          backendTotal: res.data?.final_amount ?? null,
+        });
+      } catch {
+        if (!active) return;
+        setBackendVerify({ status: 'offline', matched: false, backendTotal: null });
+      }
+    }, 450);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [
+    quote.total_km,
+    quote.chargeable_days,
+    quote.method,
+    quote.day_rent_per_day,
+    quote.included_km_per_day,
+    quote.extra_km_rate,
+    quote.km_rate,
+    quote.driver_bata_source,
+    quote.driver_bata_per_day,
+    quote.driver_days,
+    quote.driver_bata,
+    quote.discount,
+    quote.toll,
+    quote.parking,
+    quote.other,
+    quote.other_label,
+    quote.final_amount_paise,
+    activeVehicleName,
+  ]);
+
+  // Validation checklist (Section 11)
+  const tripValidations = useMemo(() => {
+    const msgs = [];
+    if (dateInfo.invalid) msgs.push('Trip end date cannot be earlier than start date.');
+    if (!String(activeVehicleName || '').trim()) msgs.push('Select a vehicle to apply vehicle-specific tariff rates.');
+    const allStops = isMulti ? multiDayStore.days.flatMap((d) => d.stops || []) : singleStore.stops || [];
+    if (allStops.length === 0) msgs.push('Starting location is missing.');
+    else if (allStops.length === 1 && !singleStore.includeReturn) msgs.push('Final destination is missing (add a second stop or enable return journey).');
+    if (quote.total_km < 0) msgs.push('Distance cannot be negative.');
+    if (resolvedTripDays < 1) msgs.push('Number of days must be at least 1.');
+    return msgs;
+  }, [dateInfo.invalid, activeVehicleName, isMulti, multiDayStore.days, singleStore.stops, singleStore.includeReturn, quote.total_km, resolvedTripDays]);
 
   // Build strict CUSTOMER-FACING export payload (NO leg distances, NO daily KM/costs, NO formulas!)
   const buildCustomerPayload = () => {
@@ -243,6 +415,8 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
     const startPoint = isMulti
       ? multiDayStore.days[0]?.stops?.[0]?.name || ''
       : singleStore.stops?.[0]?.name || '';
+    const lastStop = stops.filter(Boolean).at(-1) || '';
+    const finalPoint = !isMulti && singleStore.includeReturn && startPoint ? startPoint : lastStop;
     const uniqueDestinations = [...new Set(stops.filter(Boolean))];
     const tourTypeKey = isLocal ? 'local_sightseeing' : isOneDay ? 'one_day' : 'multi_day';
 
@@ -264,6 +438,8 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
         tour_type: tourTypeKey,
         quotation_number: quote.quotation_number,
         starting_location: startPoint,
+        final_destination: finalPoint,
+        method_label: quote.method_label,
         destination_summary: uniqueDestinations,
         stops: uniqueDestinations.map((name) => ({ name })),
         includeReturn: isMulti ? false : Boolean(singleStore.includeReturn),
@@ -322,6 +498,10 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
 
   const handleSaveToHistory = () => {
     if (isSaving) return;
+    if (dateInfo.invalid) {
+      setValidationMsg('Trip end date cannot be earlier than start date.');
+      return;
+    }
     if (isMulti && multiDayStore.days.length === 0) {
       setValidationMsg('Add at least one tour day before saving.');
       return;
@@ -470,6 +650,7 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
       {/* Notices, Validation & Missing-Config Warnings */}
       {notice && <div className="alert-bar alert-success" role="status"><Check size={16} /> <span>{notice}</span></div>}
       {validationMsg && <div className="alert-bar alert-error" role="alert"><AlertCircle size={16} /> <span>{validationMsg}</span></div>}
+      {dateInfo.invalid && <div className="alert-bar alert-error" role="alert"><AlertCircle size={16} /> <span>Trip end date cannot be earlier than start date.</span></div>}
       {activeDistError && <div className="alert-bar alert-warn" role="alert"><AlertCircle size={16} /> <span>{activeDistError}</span></div>}
 
       {quote.warnings.length > 0 && (
@@ -502,7 +683,7 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
       <div className="grid-2col-calc">
         {/* LEFT COLUMN: Trip Details, Vehicle, Locations & Admin Route Distances */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
-          {/* Trip Title & Vehicle */}
+          {/* Trip Title, Vehicle, Method & Dates */}
           <div className="card">
             <div className="grid-form-2">
               <div>
@@ -532,6 +713,96 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
                 />
               </div>
             </div>
+
+            <div className="grid-form-auto" style={{ marginTop: '11px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
+              <div>
+                <label className="label-text" htmlFor="uc-method">Tariff Method</label>
+                <select
+                  id="uc-method"
+                  className="input-field"
+                  value={quote.method === 'km_wise' ? 'km_wise' : 'day_rent'}
+                  onChange={(e) => updateAdj('method', e.target.value)}
+                >
+                  <option value="day_rent">Day-Rent (Incl. KM + Extra KM)</option>
+                  <option value="km_wise">KM-Based (Per-KM Rate)</option>
+                </select>
+              </div>
+              <div>
+                <label className="label-text" htmlFor="uc-start-date">Trip Start Date</label>
+                <input
+                  id="uc-start-date"
+                  type="date"
+                  className="input-field"
+                  value={activeCustomer.pickup_date || ''}
+                  onChange={(e) => (isMulti ? multiDayStore.setCustomerField('pickup_date', e.target.value) : singleStore.setCustomerField('pickup_date', e.target.value))}
+                />
+              </div>
+              <div>
+                <label className="label-text" htmlFor="uc-end-date">Trip End Date</label>
+                <input
+                  id="uc-end-date"
+                  type="date"
+                  className="input-field"
+                  value={activeCustomer.return_date || ''}
+                  onChange={(e) => (isMulti ? multiDayStore.setCustomerField('return_date', e.target.value) : singleStore.setCustomerField('return_date', e.target.value))}
+                />
+              </div>
+              {!isMulti && (
+                <div>
+                  <label className="label-text" htmlFor="uc-trip-days">Number of Days</label>
+                  <input
+                    id="uc-trip-days"
+                    type="number"
+                    min="1"
+                    max="90"
+                    className="input-field tabular"
+                    value={manualDaysByMode[tripMode] ?? (dateInfo.days || 1)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setManualDaysByMode((p) => ({
+                        ...p,
+                        [tripMode]: raw === '' ? null : Math.max(1, Math.min(90, parseInt(raw, 10) || 1)),
+                      }));
+                    }}
+                  />
+                </div>
+              )}
+              <div>
+                <label className="label-text" htmlFor="uc-driver-days">Driver Batta Days</label>
+                <input
+                  id="uc-driver-days"
+                  type="number"
+                  min="0"
+                  max="90"
+                  className="input-field tabular"
+                  placeholder={`Auto (${quote.chargeable_days}d)`}
+                  value={driverDaysByMode[tripMode] ?? ''}
+                  onChange={(e) => setDriverDaysByMode((p) => ({ ...p, [tripMode]: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            {dateInfo.days != null && !dateInfo.invalid && (
+              <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                <span className="badge badge-manual tabular">Date Span: {dateInfo.days} {dateInfo.days === 1 ? 'Day' : 'Days'}</span>
+                {isMulti && dateInfo.days !== multiDayStore.days.length && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ minHeight: '28px', padding: '2px 9px', fontSize: '0.72rem' }}
+                    onClick={() => {
+                      if (dateInfo.days < multiDayStore.days.length) setPendingShrinkCount(dateInfo.days);
+                      else {
+                        multiDayStore.setDayCount(dateInfo.days);
+                        flashNotice(`Synced tour itinerary to ${dateInfo.days} day(s).`);
+                      }
+                    }}
+                  >
+                    Sync Days to Dates ({dateInfo.days})
+                  </button>
+                )}
+              </div>
+            )}
 
             {isMulti && (
               <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '10px' }}>
@@ -864,6 +1135,84 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
             </div>
           </div>
 
+          {/* Toll & Parking Charges (Direct Total OR Multiple Entries — Auto-Summed, Zero Double-Counting) */}
+          <div className="card">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '10px' }}>
+              <Receipt size={16} color="var(--accent-gold)" />
+              <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Toll &amp; Parking Charges</h2>
+            </div>
+
+            <div className="grid-form-2" style={{ gap: '12px' }}>
+              {/* TOLL */}
+              <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-heading)' }}>Toll Charges</span>
+                  <span className="badge badge-gold tabular">Total: ₹{formatINR(quote.toll)}</span>
+                </div>
+                {tollEntries.length === 0 ? (
+                  <input
+                    id="uc-toll-total"
+                    type="number"
+                    min="0"
+                    step="10"
+                    aria-label="Total Toll Charges"
+                    className="input-field tabular"
+                    placeholder={`Default: ₹${Number(currentRule.toll_value || 0)}`}
+                    value={tollTotalByMode[tripMode]}
+                    onChange={(e) => setTollTotalByMode((p) => ({ ...p, [tripMode]: e.target.value }))}
+                  />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                    {tollEntries.map((item) => (
+                      <div key={item.id} style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+                        <input type="text" className="input-field" style={{ flex: 1, minHeight: '34px', fontSize: '0.78rem' }} placeholder="Toll plaza" value={item.label} onChange={(e) => updateChargeLine('toll', item.id, 'label', e.target.value)} />
+                        <input type="number" min="0" step="10" className="input-field tabular" style={{ width: '82px', minHeight: '34px', fontSize: '0.78rem' }} placeholder="₹" value={item.amount} onChange={(e) => updateChargeLine('toll', item.id, 'amount', e.target.value)} />
+                        <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} aria-label="Remove toll entry" onClick={() => removeChargeLine('toll', item.id)}><Trash2 size={13} /></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <button type="button" className="btn-secondary" style={{ minHeight: '30px', padding: '2px 9px', fontSize: '0.73rem', alignSelf: 'flex-start' }} onClick={() => addChargeLine('toll')}>
+                  <Plus size={12} /> Add Toll Entry
+                </button>
+              </div>
+
+              {/* PARKING */}
+              <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-heading)' }}>Parking Charges</span>
+                  <span className="badge badge-gold tabular">Total: ₹{formatINR(quote.parking)}</span>
+                </div>
+                {parkEntries.length === 0 ? (
+                  <input
+                    id="uc-parking-total"
+                    type="number"
+                    min="0"
+                    step="10"
+                    aria-label="Total Parking Charges"
+                    className="input-field tabular"
+                    placeholder={`Default: ₹${Number(currentRule.parking_value || 0)}`}
+                    value={parkTotalByMode[tripMode]}
+                    onChange={(e) => setParkTotalByMode((p) => ({ ...p, [tripMode]: e.target.value }))}
+                  />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                    {parkEntries.map((item) => (
+                      <div key={item.id} style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+                        <input type="text" className="input-field" style={{ flex: 1, minHeight: '34px', fontSize: '0.78rem' }} placeholder="Location" value={item.label} onChange={(e) => updateChargeLine('parking', item.id, 'label', e.target.value)} />
+                        <input type="number" min="0" step="10" className="input-field tabular" style={{ width: '82px', minHeight: '34px', fontSize: '0.78rem' }} placeholder="₹" value={item.amount} onChange={(e) => updateChargeLine('parking', item.id, 'amount', e.target.value)} />
+                        <button type="button" className="btn-icon" style={{ color: 'var(--accent-rose)' }} aria-label="Remove parking entry" onClick={() => removeChargeLine('parking', item.id)}><Trash2 size={13} /></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <button type="button" className="btn-secondary" style={{ minHeight: '30px', padding: '2px 9px', fontSize: '0.73rem', alignSelf: 'flex-start' }} onClick={() => addChargeLine('parking')}>
+                  <Plus size={12} /> Add Parking Entry
+                </button>
+              </div>
+            </div>
+          </div>
+
           <CustomerInfoCard
             customer={activeCustomer}
             onChangeField={(k, v) => (isMulti ? multiDayStore.setCustomerField(k, v) : singleStore.setCustomerField(k, v))}
@@ -877,13 +1226,30 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
           <div id="uc-summary" className="card card-highlight">
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '12px' }}>
               <div>
-                <div className="label-text" style={{ marginBottom: '2px' }}>Admin Breakdown • {TRIP_MODES.find((m) => m.id === tripMode)?.label}</div>
+                <div className="label-text" style={{ marginBottom: '2px' }}>
+                  {TRIP_MODES.find((m) => m.id === tripMode)?.label} • {quote.method_label}
+                </div>
                 <h2 style={{ fontSize: '1.08rem', fontWeight: 800 }}>{activeVehicleName || 'Select Vehicle'}</h2>
               </div>
-              <span className="badge badge-gold tabular">{formatKm(quote.total_km)} km • {quote.chargeable_days}d</span>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                <span className="badge badge-gold tabular">{formatKm(quote.total_km)} km • {quote.chargeable_days}d</span>
+                {backendVerify.status === 'verified' && (
+                  <span className={`badge ${backendVerify.matched ? 'badge-live' : 'badge-error'}`} style={{ fontSize: '0.6rem' }}>
+                    <ShieldCheck size={10} /> {backendVerify.matched ? 'Backend Verified' : 'Check Sync'}
+                  </span>
+                )}
+              </div>
             </div>
 
-            {/* Day-wise internal table (Multi-Day only — hidden from Customer PDF!) */}
+            {tripValidations.length > 0 && (
+              <div className="alert-bar alert-info" style={{ fontSize: '0.73rem', flexDirection: 'column', gap: '2px', marginBottom: '10px', padding: '7px 10px' }}>
+                {tripValidations.map((m, idx) => (
+                  <div key={`tv-${idx}`}>• {m}</div>
+                ))}
+              </div>
+            )}
+
+            {/* Day-wise internal route distances (pooled KM used for Day-Rent!) */}
             {isMulti && multiDayMetrics?.breakdown?.length > 0 && (
               <div className="card-inset" style={{ marginBottom: '10px', fontSize: '0.76rem' }}>
                 <div style={{ fontWeight: 700, color: 'var(--text-heading)', marginBottom: '5px' }}>
@@ -892,29 +1258,37 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
                 {multiDayMetrics.breakdown.map((d) => (
                   <div key={`adm-d-${d.id}`} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0', borderBottom: '1px solid var(--border-subtle)' }}>
                     <span>Day {d.day_number}{d.title ? `: ${d.title}` : ''}</span>
-                    <span className="tabular"><strong>{formatKm(d.total_km)} km</strong> • ₹{formatINR(d.base_rental + d.extra_km_charge + d.fuel_charge)}</span>
+                    <strong className="tabular">{formatKm(d.total_km)} km</strong>
                   </div>
                 ))}
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '4px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  <span>Pooled Total Coverage</span>
+                  <strong className="tabular">{formatKm(quote.total_km)} km</strong>
+                </div>
               </div>
             )}
 
             {/* Internal Charge Lines + Configuration Source Tags */}
             <div className="card-inset" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem', marginBottom: '12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                <span>Base Rental ({quote.chargeable_days}d)</span>
+                <span>{quote.method === 'km_wise' || quote.method === 'per_km' || quote.method === 'per_km_flat' ? 'KM Charge' : `Base Day Rent (${quote.chargeable_days}d)`}</span>
                 <strong className="tabular">₹{formatINR(quote.base_rental)}</strong>
               </div>
-              {quote.included_km > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '0.77rem', color: 'var(--text-muted)' }}>
-                  <span>Included KM / Extra KM</span>
-                  <span className="tabular">{formatKm(quote.included_km)} km / {formatKm(quote.extra_km)} km</span>
-                </div>
-              )}
-              {quote.extra_km_charge > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                  <span>Extra KM Charge</span>
-                  <strong className="tabular">₹{formatINR(quote.extra_km_charge)}</strong>
-                </div>
+              {quote.method !== 'km_wise' && quote.method !== 'per_km' && quote.method !== 'per_km_flat' && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+                    <span>Included KM ({quote.chargeable_days}d × {quote.included_km_per_day})</span>
+                    <span className="tabular">{formatKm(quote.included_km)} km</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+                    <span>Extra KM</span>
+                    <span className="tabular">{formatKm(quote.extra_km)} km</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                    <span>Extra KM Charge</span>
+                    <strong className="tabular">₹{formatINR(quote.extra_km_charge)}</strong>
+                  </div>
+                </>
               )}
               {quote.fuel_charge > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
@@ -923,15 +1297,15 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <span>Driver Batta <span className="badge badge-manual" style={{ fontSize: '0.57rem', marginLeft: '4px' }}>{SOURCE_LABELS[quote.driver_bata_source]}</span></span>
+                <span>Driver Batta ({quote.driver_days}d) <span className="badge badge-manual" style={{ fontSize: '0.57rem', marginLeft: '4px' }}>{SOURCE_LABELS[quote.driver_bata_source]}</span></span>
                 <strong className="tabular">₹{formatINR(quote.driver_bata)}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <span>Toll {quote.toll_is_estimate ? '(Est.)' : ''} <span className={`badge ${quote.toll_source === 'UNCONFIGURED' ? 'badge-gold' : 'badge-manual'}`} style={{ fontSize: '0.57rem', marginLeft: '4px' }}>{SOURCE_LABELS[quote.toll_source]}</span></span>
+                <span>Toll {quote.toll_is_estimate && quote.toll > 0 ? '(Est.)' : ''}{tollEntries.length > 0 ? ` (${tollEntries.length})` : ''}</span>
                 <strong className="tabular">₹{formatINR(quote.toll)}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <span>Parking {quote.parking_is_estimate ? '(Est.)' : ''} <span className={`badge ${quote.parking_source === 'UNCONFIGURED' ? 'badge-gold' : 'badge-manual'}`} style={{ fontSize: '0.57rem', marginLeft: '4px' }}>{SOURCE_LABELS[quote.parking_source]}</span></span>
+                <span>Parking {quote.parking_is_estimate && quote.parking > 0 ? '(Est.)' : ''}{parkEntries.length > 0 ? ` (${parkEntries.length})` : ''}</span>
                 <strong className="tabular">₹{formatINR(quote.parking)}</strong>
               </div>
               {quote.other > 0 && (
@@ -1138,6 +1512,10 @@ export default function UnifiedCalculator({ initialMode = 'one_day', onOpenSetti
             </tr>
             <tr>
               <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}><strong>Starting Location:</strong> {printDetails.starting_location || '—'}</td>
+              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}><strong>Final Destination:</strong> {printDetails.final_destination || '—'}</td>
+            </tr>
+            <tr>
+              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}><strong>Tariff Method:</strong> {printDetails.method_label || 'Day-Rent'}</td>
               <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}><strong>Passengers:</strong> {activeCustomer.passengers || '—'}</td>
             </tr>
             {activeCustomer.pickup_address && (

@@ -396,6 +396,8 @@ def _extract_customer_view_data(payload: dict[str, Any]) -> dict[str, Any]:
     quotation_number = str(payload.get("quotation_number") or details.get("quotation_number") or "").strip()
 
     raw_start = str(details.get("starting_location") or "").strip()
+    raw_final = str(details.get("final_destination") or "").strip()
+    method_label = str(details.get("method_label") or "").strip()
     raw_dests = details.get("destination_summary") or []
     dests = [str(x).strip() for x in raw_dests if str(x).strip()]
     itinerary_names_only: list[dict[str, Any]] = []
@@ -447,12 +449,16 @@ def _extract_customer_view_data(payload: dict[str, Any]) -> dict[str, Any]:
 
     days_count = len(itinerary_names_only) if itinerary_names_only else int((details.get("summary") or {}).get("chargeable_days") or (details.get("calculation") or {}).get("chargeable_days") or 1)
     duration_label = str(details.get("duration_label") or f"{days_count} {'Day' if days_count == 1 else 'Days'}").strip()
+    if not raw_final and dests:
+        raw_final = dests[-1]
 
     cc = details.get("customer_charges")
     if isinstance(cc, dict):
         return {
             "quotation_number": quotation_number,
             "starting_location": raw_start,
+            "final_destination": raw_final,
+            "method_label": method_label,
             "destination_summary": dests,
             "itinerary_names_only": itinerary_names_only,
             "duration_label": duration_label,
@@ -478,6 +484,8 @@ def _extract_customer_view_data(payload: dict[str, Any]) -> dict[str, Any]:
         return {
             "quotation_number": quotation_number,
             "starting_location": raw_start,
+            "final_destination": raw_final,
+            "method_label": method_label,
             "destination_summary": dests,
             "itinerary_names_only": itinerary_names_only,
             "duration_label": duration_label,
@@ -501,6 +509,8 @@ def _extract_customer_view_data(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "quotation_number": quotation_number,
         "starting_location": raw_start,
+        "final_destination": raw_final,
+        "method_label": method_label,
         "destination_summary": dests,
         "itinerary_names_only": [],
         "duration_label": duration_label,
@@ -592,6 +602,10 @@ def _build_customer_pdf_story(
         ],
         [
             Paragraph(f"<b>Starting Location:</b> {_esc(cview['starting_location'] or '-')}", s_body),
+            Paragraph(f"<b>Final Destination:</b> {_esc(cview['final_destination'] or '-')}", s_body),
+        ],
+        [
+            Paragraph(f"<b>Tariff Summary:</b> {_esc(cview['method_label'] or 'Standard')}", s_body),
             Paragraph(f"<b>Total KM Coverage:</b> {format_km_precise(cview['total_km'])} km", s_bold),
         ],
     ]
@@ -658,8 +672,8 @@ def _build_customer_pdf_story(
         story.append(Spacer(1, 8))
 
     # Strict Customer Price Summary (NO formulas, NO rate-per-km, NO included/extra KM math!)
-    toll_label = "Toll Charges (Estimated)" if cview["toll_is_estimate"] else "Toll Charges"
-    parking_label = "Parking Charges (Estimated)" if cview["parking_is_estimate"] else "Parking Charges"
+    toll_label = "Toll Charges (Estimated)" if cview["toll_is_estimate"] and cview["toll"] > 0 else "Toll Charges"
+    parking_label = "Parking Charges (Estimated)" if cview["parking_is_estimate"] and cview["parking"] > 0 else "Parking Charges"
     sum_rows: list[list[Any]] = [
         [Paragraph("<b>Quotation Summary</b>", s_bold), Paragraph("<b>Amount / Coverage</b>", s_right_bold)],
         [Paragraph("Total Kilometre Coverage", s_body), Paragraph(f"<b>{format_km_precise(cview['total_km'])} km</b>", s_right_bold)],

@@ -1,5 +1,25 @@
 # Changelog — RTTTarrif
 
+## Advanced Day-Rent Defaults, Pooled Multi-Day Extra KM, Multi-Entry Toll/Parking & Live Backend Sync — 2026-12-30 (Package `APP_VERSION` kept at `3.2.0`)
+
+### Added
+- **Editable Default Day-Rent Settings (`useSettingsStore.js` & `TariffSettingsPage.jsx`):** Pre-populated `DEFAULT_TARIFF_RULES` (`local`, `one_day`, `multi_day`) with `day_rent: 1600`, `included_km: 250`, `extra_km_rate: 11`, `driver_bata_per_day: 200` (all editable; `km_rate` stays unset until configured per vehicle/rule).
+- **Trip-Type-Specific Vehicle Profiles (`useVehicleStore.js` & `VehicleManager.jsx`):** Added `local_tariff_method`, `local_km_rate`, `local_driver_bata`, `one_day_driver_bata`, and `multi_day_driver_bata` (no seating capacity).
+- **Prominent Trip Dates, Method Switcher, Driver Days & Multi-Entry Toll/Parking (`UnifiedCalculator.jsx`):** Added inline `Tariff Method` selector (`Day-Rent` | `KM-Based`), `Trip Start Date` / `Trip End Date` with inclusive `Date Span` auto-calculation + `Sync Days to Dates` + invalid date guard, `Driver Batta Days` input, visible **Toll & Parking Charges** card supporting single total **or** unlimited itemized entries (`+ Add Toll Entry` / `+ Add Parking Entry`, auto-summed without double-counting), validation checklist, and debounced live **`Backend Verified`** check via existing `POST /api/calculator/oneday`.
+- **Customer PDF / Preview / Print / WhatsApp (`quotation_service.py`, `exportService.js`, `QuotationPreviewModal.jsx`):** Added explicit `Final Destination` and `Tariff Method` summary fields; hid `(Estimated)` suffix on explicit ₹0/entered toll & parking amounts; kept strict zero leg KM / zero daily KM / zero formula rules.
+
+### Fixed
+- **Pooled Multi-Day Day-Rent Extra KM (`pricingEngine.js` & `UnifiedCalculator.jsx`):** Removed per-day clamped `extra_km_charge` summation so a 3-day trip with `400 + 200 + 300 = 900 km` correctly charges `max(0, 900 − 750) = 150 extra km × ₹11 = ₹1,650` (not `200 × ₹11 = ₹2,200`), and `700 km` charges `₹0.00`.
+- Rewrote `internal_formula` in `computeUnifiedQuotation` to display actual Driver Batta, Toll, and Parking (removed misleading `₹0.00 Bata Manual Total`).
+- Added missing `final_destination` and `method_label` keys to legacy fallback dicts in `quotation_service.py` and expanded jsPDF overview box height to prevent clipping.
+
+### Verified
+- `.\scripts\verify-all.ps1`: **39 backend pytest passed**, **33 frontend Node tests passed**, **`oxlint` `0 warnings, 0 errors`** (`56` files), **`vite build` passed** (`914ms`), **`CATALOG_PARITY_OK: 102`**, **`DIST_CHECK_OK`**.
+- Live Chrome E2E against FastAPI on `:8000` (`verify_v8_e2e.mjs`): **`ALL_V8_E2E_PASSED`** — confirmed live `API ONLINE 15MS` + `BACKEND VERIFIED`, TEST 1 (`3d, 700 km → ₹5,400.00`, `₹0.00` extra), TEST 2+4 (`3d, 400+200+300=900 km`, Toll `300+200=₹500`, Parking `40+60=₹100` → **`₹7,650.00`**), TEST 3 (`900 km × ₹16 + ₹600 = ₹15,000.00`), invalid date validation, Swift Dzire reload persistence, strict Customer Preview, and zero overflow at `320/375/768/1366`.
+- Visual PDF check: `v8_customer_7650.pdf` (`1` page, `Rs. 7,650.00`, Start `Madurai`, Final `Kanyakumari`, Total KM `900.00 km`, zero leg/daily KM or formulas).
+
+---
+
 ## Unified Single-Page Calculator, Central Auto Charges & Strict Customer PDF — 2026-12-30 (Package `APP_VERSION` kept at `3.2.0`)
 
 ### Added

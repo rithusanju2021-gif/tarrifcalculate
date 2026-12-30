@@ -93,6 +93,8 @@ export default function QuotationPreviewModal({
                 <div><strong>Customer:</strong> {customer.name || '—'} {customer.phone ? `(${customer.phone})` : ''}</div>
                 <div><strong>Travel Dates:</strong> {customer.pickup_date || '—'}{customer.return_date ? ` to ${customer.return_date}` : ''}</div>
                 <div><strong>Starting Location:</strong> {cview.starting_location || '—'}</div>
+                <div><strong>Final Destination:</strong> {cview.final_destination || '—'}</div>
+                <div><strong>Tariff Method:</strong> {cview.method_label || 'Standard'}</div>
                 <div><strong>Total KM Coverage:</strong> <span className="tabular" style={{ fontWeight: 700 }}>{formatKm(cview.total_km)} km</span></div>
               </div>
 
@@ -119,8 +121,8 @@ export default function QuotationPreviewModal({
                 <div style={{ fontWeight: 700, color: '#0f2942', marginBottom: '2px' }}>Price Summary</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Total Kilometre Coverage</span><strong className="tabular">{formatKm(cview.total_km)} km</strong></div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Total Rental</span><strong className="tabular">₹{formatINR(cview.total_rental)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Toll Charges{cview.toll_is_estimate ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.toll)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Parking Charges{cview.parking_is_estimate ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.parking)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Toll Charges{cview.toll_is_estimate && cview.toll > 0 ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.toll)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Parking Charges{cview.parking_is_estimate && cview.parking > 0 ? ' (Estimated)' : ''}</span><strong className="tabular">₹{formatINR(cview.parking)}</strong></div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>Driver Batta</span><strong className="tabular">₹{formatINR(cview.driver_bata)}</strong></div>
                 {cview.other > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span>{cview.other_label}</span><strong className="tabular">₹{formatINR(cview.other)}</strong></div>

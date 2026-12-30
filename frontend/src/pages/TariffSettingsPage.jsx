@@ -150,6 +150,19 @@ export default function TariffSettingsView() {
                     </select>
                   </div>
                   <div>
+                    <label className="label-text" htmlFor={`tr-rent-${mode}`}>Default Day Rent (₹)</label>
+                    <input
+                      id={`tr-rent-${mode}`}
+                      type="number"
+                      min="0"
+                      step="50"
+                      className="input-field tabular"
+                      placeholder="1600"
+                      value={rule.day_rent ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { day_rent: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
                     <label className="label-text" htmlFor={`tr-inc-${mode}`}>Default Incl. KM / Day</label>
                     <input
                       id={`tr-inc-${mode}`}
@@ -157,20 +170,46 @@ export default function TariffSettingsView() {
                       min="0"
                       step="10"
                       className="input-field tabular"
-                      placeholder="Not set"
+                      placeholder="250"
                       value={rule.included_km ?? ''}
                       onChange={(e) => updateTariffRule(mode, { included_km: parseNullableNum(e.target.value) })}
                     />
                   </div>
                   <div>
-                    <label className="label-text" htmlFor={`tr-bata-${mode}`}>Fallback Bata / Day (₹)</label>
+                    <label className="label-text" htmlFor={`tr-extra-${mode}`}>Default Extra KM Rate (₹)</label>
+                    <input
+                      id={`tr-extra-${mode}`}
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      className="input-field tabular"
+                      placeholder="11"
+                      value={rule.extra_km_rate ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { extra_km_rate: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-kmr-${mode}`}>Default Per-KM Rate (₹)</label>
+                    <input
+                      id={`tr-kmr-${mode}`}
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      className="input-field tabular"
+                      placeholder="Per vehicle"
+                      value={rule.km_rate ?? ''}
+                      onChange={(e) => updateTariffRule(mode, { km_rate: parseNullableNum(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-text" htmlFor={`tr-bata-${mode}`}>Default Driver Batta / Day (₹)</label>
                     <input
                       id={`tr-bata-${mode}`}
                       type="number"
                       min="0"
                       step="50"
                       className="input-field tabular"
-                      placeholder="Not set"
+                      placeholder="200"
                       value={rule.driver_bata_per_day ?? ''}
                       onChange={(e) => updateTariffRule(mode, { driver_bata_per_day: parseNullableNum(e.target.value) })}
                     />

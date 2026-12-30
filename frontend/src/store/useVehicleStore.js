@@ -24,9 +24,12 @@ export const PREDEFINED_VEHICLE_NAMES = [
 ];
 
 export const EMPTY_VEHICLE_TARIFF = {
+  local_tariff_method: null,
   local_rent: null,
   local_included_km: null,
   local_extra_km_rate: null,
+  local_km_rate: null,
+  local_driver_bata: null,
   day_rent: null,
   included_km: null,
   extra_km_rate: null,
@@ -34,6 +37,8 @@ export const EMPTY_VEHICLE_TARIFF = {
   min_km_per_day: null,
   fuel_cost_per_km: null,
   driver_bata: null,
+  one_day_driver_bata: null,
+  multi_day_driver_bata: null,
   min_billing_days: 1,
   one_day_tariff_method: 'day_rent',
   multi_day_tariff_method: 'day_rent',
@@ -64,9 +69,14 @@ function makeVehicleId(prefix = 'veh') {
 function normalizeTariff(raw = {}) {
   const t = raw || {};
   return {
+    local_tariff_method: SUPPORTED_METHODS.includes(t.local_tariff_method)
+      ? t.local_tariff_method
+      : null,
     local_rent: nullableNonNeg(t.local_rent),
     local_included_km: nullableNonNeg(t.local_included_km),
     local_extra_km_rate: nullableNonNeg(t.local_extra_km_rate),
+    local_km_rate: nullableNonNeg(t.local_km_rate),
+    local_driver_bata: nullableNonNeg(t.local_driver_bata),
     day_rent: nullableNonNeg(t.day_rent),
     included_km: nullableNonNeg(t.included_km),
     extra_km_rate: nullableNonNeg(t.extra_km_rate),
@@ -74,6 +84,8 @@ function normalizeTariff(raw = {}) {
     min_km_per_day: nullableNonNeg(t.min_km_per_day),
     fuel_cost_per_km: nullableNonNeg(t.fuel_cost_per_km),
     driver_bata: nullableNonNeg(t.driver_bata),
+    one_day_driver_bata: nullableNonNeg(t.one_day_driver_bata),
+    multi_day_driver_bata: nullableNonNeg(t.multi_day_driver_bata),
     min_billing_days: Math.max(1, parseInt(t.min_billing_days, 10) || 1),
     one_day_tariff_method: SUPPORTED_METHODS.includes(t.one_day_tariff_method)
       ? t.one_day_tariff_method

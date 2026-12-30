@@ -101,9 +101,12 @@ export default function VehicleManager() {
       name: clean,
       tariff: {
         ...editTariff,
+        local_tariff_method: editTariff.local_tariff_method || null,
         local_rent: toNullableNum(editTariff.local_rent),
         local_included_km: toNullableNum(editTariff.local_included_km),
         local_extra_km_rate: toNullableNum(editTariff.local_extra_km_rate),
+        local_km_rate: toNullableNum(editTariff.local_km_rate),
+        local_driver_bata: toNullableNum(editTariff.local_driver_bata),
         day_rent: toNullableNum(editTariff.day_rent),
         included_km: toNullableNum(editTariff.included_km),
         extra_km_rate: toNullableNum(editTariff.extra_km_rate),
@@ -111,6 +114,8 @@ export default function VehicleManager() {
         min_km_per_day: toNullableNum(editTariff.min_km_per_day),
         fuel_cost_per_km: toNullableNum(editTariff.fuel_cost_per_km),
         driver_bata: toNullableNum(editTariff.driver_bata),
+        one_day_driver_bata: toNullableNum(editTariff.one_day_driver_bata),
+        multi_day_driver_bata: toNullableNum(editTariff.multi_day_driver_bata),
         min_billing_days: Math.max(1, parseInt(editTariff.min_billing_days, 10) || 1),
       },
     });
@@ -261,28 +266,44 @@ export default function VehicleManager() {
                         <input type="text" className="input-field" value={editName} onChange={(e) => setEditName(e.target.value)} />
                       </div>
                       <div>
+                        <label className="label-text">Local Method</label>
+                        <select className="input-field" value={editTariff.local_tariff_method || ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_tariff_method: e.target.value || null }))}>
+                          <option value="">Use Central Default</option>
+                          <option value="day_rent">Day Rent + Incl./Extra KM</option>
+                          <option value="km_wise">KM-Based</option>
+                        </select>
+                      </div>
+                      <div>
                         <label className="label-text">Local Rent (₹)</label>
                         <input type="number" min="0" step="50" className="input-field tabular" placeholder="Uses Day Rent if blank" value={editTariff.local_rent ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_rent: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Local Incl. KM</label>
-                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Not set" value={editTariff.local_included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_included_km: e.target.value }))} />
+                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Central default" value={editTariff.local_included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_included_km: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Local Extra/KM (₹)</label>
-                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Uses Extra/KM if blank" value={editTariff.local_extra_km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_extra_km_rate: e.target.value }))} />
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Central default" value={editTariff.local_extra_km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_extra_km_rate: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Local KM Rate (₹)</label>
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Uses KM Rate if blank" value={editTariff.local_km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_km_rate: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Local Batta / Day (₹)</label>
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Uses Batta if blank" value={editTariff.local_driver_bata ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, local_driver_bata: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Day Rent (₹)</label>
-                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Not set" value={editTariff.day_rent ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, day_rent: e.target.value }))} />
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Default ₹1,600" value={editTariff.day_rent ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, day_rent: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Included KM / Day</label>
-                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Not set" value={editTariff.included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, included_km: e.target.value }))} />
+                        <input type="number" min="0" step="10" className="input-field tabular" placeholder="Default 250" value={editTariff.included_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, included_km: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Extra KM Rate (₹)</label>
-                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Not set" value={editTariff.extra_km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, extra_km_rate: e.target.value }))} />
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Default ₹11" value={editTariff.extra_km_rate ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, extra_km_rate: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Per-KM Rate (₹)</label>
@@ -290,11 +311,19 @@ export default function VehicleManager() {
                       </div>
                       <div>
                         <label className="label-text">Fuel Rate/KM (₹)</label>
-                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Not set" value={editTariff.fuel_cost_per_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, fuel_cost_per_km: e.target.value }))} />
+                        <input type="number" min="0" step="0.5" className="input-field tabular" placeholder="Legacy only" value={editTariff.fuel_cost_per_km ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, fuel_cost_per_km: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Driver Batta / Day (₹)</label>
-                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Not set" value={editTariff.driver_bata ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, driver_bata: e.target.value }))} />
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Default ₹200" value={editTariff.driver_bata ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, driver_bata: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">1-Day Batta (₹)</label>
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Uses Batta if blank" value={editTariff.one_day_driver_bata ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, one_day_driver_bata: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="label-text">Multi-Day Batta (₹)</label>
+                        <input type="number" min="0" step="50" className="input-field tabular" placeholder="Uses Batta if blank" value={editTariff.multi_day_driver_bata ?? ''} onChange={(e) => setEditTariff((p) => ({ ...p, multi_day_driver_bata: e.target.value }))} />
                       </div>
                       <div>
                         <label className="label-text">Min Billing Days</label>

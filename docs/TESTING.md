@@ -1,6 +1,30 @@
 # Testing & Verification Report — RTTTarrif
 
-## Latest Unified Calculator & Strict Customer PDF Verification (`2026-12-30`)
+## Latest Advanced Tariff Calculator Verification (`v8`, `2026-12-30`)
+
+| Check | Exact Command | Actual Result |
+| --- | --- | --- |
+| **Backend pytest** | `.\scripts\verify-all.ps1` (step 1) | **39 passed, 2 warnings** (incl. `test_advanced_upgrade_day_rent_and_km_based_scenarios`) |
+| **Frontend tests** | `.\scripts\verify-all.ps1` (step 2) | **33 passed, 0 failed** (`281.46ms`, incl. TEST 1–5 & TEST 7 local profile) |
+| **Frontend lint (`oxlint`)** | `.\scripts\verify-all.ps1` (step 3) | **0 warnings, 0 errors** (`56` files, `187ms`) |
+| **Frontend build** | `.\scripts\verify-all.ps1` (step 4) | **Passed** (`vite v8.4.6`, `2346` modules, `914ms`; `UnifiedCalculatorPage` `90.05 kB`, `jspdf` lazy `398.76 kB`) |
+| **Catalog parity & Dist** | `.\scripts\verify-all.ps1` (steps 5–6) | **`CATALOG_PARITY_OK: 102`**, **`DIST_CHECK_OK`** |
+| **Live Chrome + FastAPI E2E** | `node verify_v8_e2e.mjs` (FastAPI on `:8000`) | **`ALL_V8_E2E_PASSED`** (`13s`, `BACKEND VERIFIED`, `consoleErrors: []`, `pageErrors: []`) |
+| **Customer PDF Visual Check** | `read_file` on `v8_customer_7650.pdf` | **`1` page**, `Rs. 7,650.00`, Start `Madurai`, Final `Kanyakumari`, Total KM `900.00 km`, zero leg/daily KM or formulas |
+
+### Executed Scenario Matrix (TEST 1–10)
+- **TEST 1 (Day rent within incl. KM):** `3d, 700 km` → `750 km` incl., `0.00 km` extra, `₹0.00` extra charge, **`₹5,400.00`** (`PASS`, unit + live E2E).
+- **TEST 2 (Pooled multi-day exceeding incl. KM):** `3d, 400+200+300=900 km` → `150 km` extra × `₹11 = ₹1,650`, rent `₹4,800`, batta `₹600`, toll `₹500`, parking `₹100` → **`₹7,650.00`** (`PASS`, unit + live E2E + `BACKEND VERIFIED`).
+- **TEST 3 (KM-based):** `900 km × ₹16 = ₹14,400` + `₹600` batta = **`₹15,000.00`**, zero day rent (`PASS`, unit + live E2E).
+- **TEST 4 (Toll & Parking once):** Itemized `Toll #1 (300) + Toll #2 (200) = ₹500`, `Parking #1 (40) + Parking #2 (60) = ₹100`, summed once (`PASS`, live E2E).
+- **TEST 5 (Driver batta):** Applicable driver days × daily rate verified in unit + live E2E (`PASS`).
+- **TEST 6 (Multi-day tour):** Multiple destinations across 3 days with pooled combined distance `900.00 km` (`PASS`, live E2E).
+- **TEST 7 (Local trip):** Separate `local_tariff_method`, `local_km_rate`, `local_driver_bata` verified in `pricingEngine.test.js` (`PASS`).
+- **TEST 8 (Customer PDF & Preview):** Displays only `900.00 km` total KM coverage, Start, Final Destination, Tariff Method & totals — zero leg/daily KM or formulas (`PASS`, ReportLab PDF + Preview).
+- **TEST 9 (Mobile):** Verified zero horizontal overflow at `320px`, `375px`, `768px`, and `1366px` + `v8_mobile_375.png` visual check (`PASS`).
+- **TEST 10 (Persistence):** Browser refresh verified saved `Swift Dzire` tariff (`Per-KM: ₹16`) persisted in `localStorage`. *(No permanent database exists; `localStorage` is independent of the stateless FastAPI backend.)*
+
+## Previous Unified Calculator Verification (`v7`, Historical)
 
 | Check | Exact Command | Actual Result |
 | --- | --- | --- |

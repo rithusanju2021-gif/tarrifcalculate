@@ -244,3 +244,60 @@ def test_combined_methods_a_through_h_and_prompt_example():
     assert md["total_distance_km"] == 275.0
     assert md["is_total_distance_overridden"] is True
     assert md["final_amount_paise"] == 250000
+
+
+def test_advanced_upgrade_day_rent_and_km_based_scenarios():
+    # TEST 1: Day rent within included KM (3d, 700 km -> Rs. 0 extra KM)
+    t1 = calculate_trip_tariff(
+        actual_km=700,
+        trip_days=3,
+        tariff_method="day_rent",
+        day_rent=1600,
+        included_km=250,
+        included_km_scope="per_day",
+        extra_km_rate=11,
+        driver_bata=200,
+    )
+    assert t1["base_rental_paise"] == 480000
+    assert t1["included_distance_km"] == 750.0
+    assert t1["extra_distance_km"] == 0.0
+    assert t1["extra_km_charge_paise"] == 0
+    assert t1["fuel_charge_paise"] == 0
+    assert t1["driver_bata_total_paise"] == 60000
+    assert t1["final_amount_paise"] == 540000
+
+    # TEST 2 + 4 + 5: Day rent exceeding included KM (3d, 900 km -> Rs. 7,650)
+    t2 = calculate_trip_tariff(
+        actual_km=900,
+        trip_days=3,
+        tariff_method="day_rent",
+        day_rent=1600,
+        included_km=250,
+        included_km_scope="per_day",
+        extra_km_rate=11,
+        driver_bata=200,
+        additional_charges={"toll": 500, "parking": 100},
+    )
+    assert t2["base_rental_paise"] == 480000
+    assert t2["extra_distance_km"] == 150.0
+    assert t2["extra_km_charge_paise"] == 165000
+    assert t2["fuel_charge_paise"] == 0
+    assert t2["driver_bata_total_paise"] == 60000
+    assert t2["additional_charges_total_paise"] == 60000
+    assert t2["final_amount_paise"] == 765000
+
+    # TEST 3: KM-based tariff (900 km * Rs. 16 = Rs. 14,400 before batta/toll/parking; zero day rent)
+    t3 = calculate_trip_tariff(
+        actual_km=900,
+        trip_days=3,
+        tariff_method="km_wise",
+        day_rent=9999,
+        km_rate=16,
+        driver_bata=200,
+        bata_days=3,
+        additional_charges={"toll": 500, "parking": 100},
+    )
+    assert t3["base_rental_paise"] == 1440000
+    assert t3["extra_km_charge_paise"] == 0
+    assert t3["driver_bata_total_paise"] == 60000
+    assert t3["final_amount_paise"] == 1560000
